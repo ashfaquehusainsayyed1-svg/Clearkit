@@ -134,6 +134,8 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
     private val ortSessions = LinkedHashMap<BackendCandidateId, OrtSession>()
     private var openClDetector: FaceDetectorYN? = null
     private var openClDetSize: Pair<Int, Int> = -1 to -1
+    private var vulkanDetector: FaceDetectorYN? = null
+    private var vulkanDetSize: Pair<Int, Int> = -1 to -1
     private var cpuDetector: FaceDetectorYN? = null
     private var cpuDetSize: Pair<Int, Int> = -1 to -1
     private var modelPath: String? = null
@@ -244,9 +246,13 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
             )
         }
 
-        // 3. Evaluate OpenCV OpenCL GPU if OpenCL driver probed present
+        // 3. Evaluate OpenCV OpenCL GPU if OpenCL driver probed present and supported by OpenCV DNN
         if (openClAvailable) {
-            val cvClMs = benchmarkOpenCvDetector(yunetPath, Dnn.DNN_BACKEND_OPENCV, Dnn.DNN_TARGET_OPENCL, logger)
+            val cvClMs = if (isDnnBackendTargetSupported(Dnn.DNN_BACKEND_OPENCV, Dnn.DNN_TARGET_OPENCL)) {
+                benchmarkOpenCvDetector(yunetPath, Dnn.DNN_BACKEND_OPENCV, Dnn.DNN_TARGET_OPENCL, logger)
+            } else {
+                null
+            }
             if (cvClMs != null) {
                 benchmarks.add(
                     ModelBackendBenchmark(
@@ -270,9 +276,13 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
             }
         }
 
-        // 4. Evaluate OpenCV Vulkan GPU if Vulkan compute probed present
+        // 4. Evaluate OpenCV Vulkan GPU (requires DNN_BACKEND_VKCOM, never DNN_BACKEND_OPENCV)
         if (vulkanAvailable) {
-            val cvVkMs = benchmarkOpenCvDetector(yunetPath, Dnn.DNN_BACKEND_OPENCV, Dnn.DNN_TARGET_VULKAN, logger)
+            val cvVkMs = if (isDnnBackendTargetSupported(Dnn.DNN_BACKEND_VKCOM, Dnn.DNN_TARGET_VULKAN)) {
+                benchmarkOpenCvDetector(yunetPath, Dnn.DNN_BACKEND_VKCOM, Dnn.DNN_TARGET_VULKAN, logger)
+            } else {
+                null
+            }
             if (cvVkMs != null) {
                 benchmarks.add(
                     ModelBackendBenchmark(
@@ -467,15 +477,33 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
             val backendId = chain[activeBackendIndex]
             try {
                 return when (backendId) {
-                    BackendCandidateId.OPENCV_OPENCL -> runOpenCvDetector(
+                    BackendCandidateId.OPENCV_OPENCL -> {
+                        if (!isDnnBackendTargetSupported(Dnn.DNN_BACKEND_OPENCV, Dnn.DNN_TARGET_OPENCL)) {
+                            throw IllegalStateException("OpenCV OpenCL DNN target unsupported")
+                        }
+                        runOpenCvDetector(
+                            path, detInput, srcW, srcH, detW, detH,
+                            dnnBackendId = Dnn.DNN_BACKEND_OPENCV,
+                            targetId = Dnn.DNN_TARGET_OPENCL,
+                            candidateId = backendId
+                        )
+                    }
+                    BackendCandidateId.OPENCV_VULKAN -> {
+                        if (!isDnnBackendTargetSupported(Dnn.DNN_BACKEND_VKCOM, Dnn.DNN_TARGET_VULKAN)) {
+                            throw IllegalStateException("OpenCV Vulkan DNN target unsupported")
+                        }
+                        runOpenCvDetector(
+                            path, detInput, srcW, srcH, detW, detH,
+                            dnnBackendId = Dnn.DNN_BACKEND_VKCOM,
+                            targetId = Dnn.DNN_TARGET_VULKAN,
+                            candidateId = backendId
+                        )
+                    }
+                    BackendCandidateId.OPENCV_CPU -> runOpenCvDetector(
                         path, detInput, srcW, srcH, detW, detH,
-                        backendId = Dnn.DNN_BACKEND_OPENCV, targetId = Dnn.DNN_TARGET_OPENCL, isOpenCl = true
-                    )
-                    BackendCandidateId.OPENCV_CPU, BackendCandidateId.OPENCV_VULKAN -> runOpenCvDetector(
-                        path, detInput, srcW, srcH, detW, detH,
-                        backendId = Dnn.DNN_BACKEND_OPENCV,
-                        targetId = if (backendId == BackendCandidateId.OPENCV_VULKAN) Dnn.DNN_TARGET_VULKAN else Dnn.DNN_TARGET_CPU,
-                        isOpenCl = false
+                        dnnBackendId = Dnn.DNN_BACKEND_OPENCV,
+                        targetId = Dnn.DNN_TARGET_CPU,
+                        candidateId = backendId
                     )
                     else -> {
                         val sess = ortSessions[backendId]
@@ -580,6 +608,15 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
             .take(3)
     }
 
+    private fun isDnnBackendTargetSupported(dnnBackendId: Int, targetId: Int): Boolean {
+        return try {
+            val targets = Dnn.getAvailableTargets(dnnBackendId)
+            targets.contains(targetId)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun runOpenCvDetector(
         path: String,
         detBgr: Mat,
@@ -587,38 +624,72 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
         srcH: Int,
         detW: Int,
         detH: Int,
-        backendId: Int,
+        dnnBackendId: Int,
         targetId: Int,
-        isOpenCl: Boolean
+        candidateId: BackendCandidateId
     ): List<Rect> {
-        val det = if (isOpenCl) {
-            val d = openClDetector ?: FaceDetectorYN.create(
-                path, "", Size(detW.toDouble(), detH.toDouble()), 0.56f, 0.30f, 10, backendId, targetId
-            ).also {
-                openClDetector = it
-                openClDetSize = detW to detH
+        val det = when (candidateId) {
+            BackendCandidateId.OPENCV_OPENCL -> {
+                val d = openClDetector ?: FaceDetectorYN.create(
+                    path, "", Size(detW.toDouble(), detH.toDouble()), 0.56f, 0.30f, 10, dnnBackendId, targetId
+                ).also {
+                    openClDetector = it
+                    openClDetSize = detW to detH
+                }
+                if (openClDetSize.first != detW || openClDetSize.second != detH) {
+                    d.inputSize = Size(detW.toDouble(), detH.toDouble())
+                    openClDetSize = detW to detH
+                }
+                d
             }
-            if (openClDetSize.first != detW || openClDetSize.second != detH) {
-                d.inputSize = Size(detW.toDouble(), detH.toDouble())
-                openClDetSize = detW to detH
+            BackendCandidateId.OPENCV_VULKAN -> {
+                val d = vulkanDetector ?: FaceDetectorYN.create(
+                    path, "", Size(detW.toDouble(), detH.toDouble()), 0.56f, 0.30f, 10, dnnBackendId, targetId
+                ).also {
+                    vulkanDetector = it
+                    vulkanDetSize = detW to detH
+                }
+                if (vulkanDetSize.first != detW || vulkanDetSize.second != detH) {
+                    d.inputSize = Size(detW.toDouble(), detH.toDouble())
+                    vulkanDetSize = detW to detH
+                }
+                d
             }
-            d
-        } else {
-            val d = cpuDetector ?: FaceDetectorYN.create(
-                path, "", Size(detW.toDouble(), detH.toDouble()), 0.56f, 0.30f, 10, backendId, targetId
-            ).also {
-                cpuDetector = it
-                cpuDetSize = detW to detH
+            else -> {
+                val d = cpuDetector ?: FaceDetectorYN.create(
+                    path, "", Size(detW.toDouble(), detH.toDouble()), 0.56f, 0.30f, 10, dnnBackendId, targetId
+                ).also {
+                    cpuDetector = it
+                    cpuDetSize = detW to detH
+                }
+                if (cpuDetSize.first != detW || cpuDetSize.second != detH) {
+                    d.inputSize = Size(detW.toDouble(), detH.toDouble())
+                    cpuDetSize = detW to detH
+                }
+                d
             }
-            if (cpuDetSize.first != detW || cpuDetSize.second != detH) {
-                d.inputSize = Size(detW.toDouble(), detH.toDouble())
-                cpuDetSize = detW to detH
-            }
-            d
         }
 
         val outFaces = detOutMat ?: Mat().also { detOutMat = it }
-        det.detect(detBgr, outFaces)
+        try {
+            det.detect(detBgr, outFaces)
+        } catch (t: Throwable) {
+            when (candidateId) {
+                BackendCandidateId.OPENCV_OPENCL -> {
+                    openClDetector = null
+                    openClDetSize = -1 to -1
+                }
+                BackendCandidateId.OPENCV_VULKAN -> {
+                    vulkanDetector = null
+                    vulkanDetSize = -1 to -1
+                }
+                else -> {
+                    cpuDetector = null
+                    cpuDetSize = -1 to -1
+                }
+            }
+            throw t
+        }
         val rows = outFaces.rows()
         if (rows <= 0) return emptyList()
 
@@ -668,6 +739,8 @@ class YuNetOnnxRunner(private val env: OrtEnvironment) {
         ortSessions.clear()
         openClDetector = null
         openClDetSize = -1 to -1
+        vulkanDetector = null
+        vulkanDetSize = -1 to -1
         cpuDetector = null
         cpuDetSize = -1 to -1
         activeBackendIndex = 0

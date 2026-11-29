@@ -1,0 +1,11 @@
+{
+  "epoch": 55,
+  "total_epochs": 60,
+  "global_step": 1210,
+  "best_epoch": 54,
+  "best_score": 35.13573421017936,
+  "epochs_no_improve": 0,
+  "latest_sha256": "d4e101d68dbe66a2001926cda83b4c218860e676a3c52341be4b85808c17446f",
+  "checkpoint_path": "/app/applet/.dncnn_training/checkpoints/checkpoint_latest.pt",
+  "updated_utc": "2026-11-28T10:15:27Z"
+}
