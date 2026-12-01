@@ -299,10 +299,6 @@ class OnnxAiInferenceEngine(private val context: Context) {
             "ai_models/denoise/dncnn.onnx",
             File(modelDir, "denoise/dncnn.onnx")
         )
-        copySafe(
-            "ai_models/denoise/dncnn.data",
-            File(modelDir, "denoise/dncnn.data")
-        )
         val yunetFile = copySafe(
             "ai_models/face_enhancement/face_detection_yunet_2023mar.onnx",
             File(modelDir, "face_enhancement/face_detection_yunet_2023mar.onnx")

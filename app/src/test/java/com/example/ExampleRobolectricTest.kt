@@ -38,7 +38,6 @@ class ExampleRobolectricTest {
         val requiredAssets = listOf(
             "ai_models/realesrgan/realesr_general_x4v3.onnx",
             "ai_models/denoise/dncnn.onnx",
-            "ai_models/denoise/dncnn.data",
             "ai_models/face_enhancement/face_detection_yunet_2023mar.onnx",
             "processing/enhancement_profiles.json",
             "configuration/device_profiles.json"
@@ -47,6 +46,12 @@ class ExampleRobolectricTest {
             val bytes = context.assets.open(asset).use { it.readBytes() }
             assertTrue("Asset $asset should be non-empty", bytes.isNotEmpty())
         }
+
+        // DnCNN was re-exported as a single self-contained FP32 ONNX model (~2.2 MB) with inline weights
+        val dncnnBytes = context.assets.open("ai_models/denoise/dncnn.onnx").use { it.readBytes() }
+        assertTrue("dncnn.onnx must contain inline FP32 weights (> 2 MB)", dncnnBytes.size > 2_000_000)
+        val dncnnTailAndHeader = String(dncnnBytes, Charsets.ISO_8859_1)
+        assertFalse("dncnn.onnx must not depend on external dncnn.data", dncnnTailAndHeader.contains("dncnn.data"))
 
         // Verify all four enhancement presets load with exact colour, AI, and tile config
         val profiles = EnhancementProfileRepository(context).loadProfiles()
@@ -122,6 +127,9 @@ class ExampleRobolectricTest {
         val permissions = packageInfo.requestedPermissions?.toList().orEmpty()
         assertTrue(permissions.contains(Manifest.permission.INTERNET))
         assertTrue(permissions.contains(Manifest.permission.ACCESS_NETWORK_STATE))
+        assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_ATTRIBUTION"))
+        assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_AD_ID"))
+        assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_TOPICS"))
 
         // Verify APPLICATION_ID meta-data in AndroidManifest
         val appInfo = context.packageManager.getApplicationInfo(

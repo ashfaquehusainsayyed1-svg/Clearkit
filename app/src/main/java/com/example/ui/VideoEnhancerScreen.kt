@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
@@ -133,6 +134,14 @@ fun VideoEnhancerScreen(
     }
 
     var showHardwareDialog by remember { mutableStateOf(false) }
+    var showLicensesScreen by remember { mutableStateOf(false) }
+
+    if (showLicensesScreen) {
+        LicensesAndAboutScreen(
+            onBack = { showLicensesScreen = false }
+        )
+        return
+    }
 
     Scaffold(
         containerColor = StudioObsidian
@@ -157,6 +166,7 @@ fun VideoEnhancerScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 StudioHeader(
+                    onAboutClick = { showLicensesScreen = true },
                     onSettingsClick = { showHardwareDialog = true }
                 )
 
@@ -237,6 +247,10 @@ fun VideoEnhancerScreen(
             isProcessing = uiState.isProcessing,
             isBenchmarking = uiState.isBenchmarkingHardware,
             onRebenchmark = onRebenchmarkHardware,
+            onOpenLicenses = {
+                showHardwareDialog = false
+                showLicensesScreen = true
+            },
             onDismiss = { showHardwareDialog = false }
         )
     }
@@ -244,6 +258,7 @@ fun VideoEnhancerScreen(
 
 @Composable
 private fun StudioHeader(
+    onAboutClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     Row(
@@ -279,23 +294,48 @@ private fun StudioHeader(
             }
         }
 
-        Surface(
-            color = StudioSurfaceElevated,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, StudioBorder),
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onSettingsClick)
-                .testTag("settings_button")
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = stringResource(id = R.string.action_settings),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
+            Surface(
+                color = StudioSurfaceElevated,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, StudioBorder),
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onAboutClick)
+                    .testTag("about_licenses_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = stringResource(id = R.string.action_about_licenses),
+                        tint = CyanMaster,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Surface(
+                color = StudioSurfaceElevated,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, StudioBorder),
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onSettingsClick)
+                    .testTag("settings_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = stringResource(id = R.string.action_settings),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }
@@ -972,6 +1012,7 @@ private fun AdaptiveHardwareDiagnosticsDialog(
     isProcessing: Boolean,
     isBenchmarking: Boolean,
     onRebenchmark: () -> Unit,
+    onOpenLicenses: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -1139,6 +1180,27 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                             }
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenLicenses,
+                    border = BorderStroke(1.dp, StudioBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("dialog_about_licenses_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = CyanMaster,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_about_licenses),
+                        color = CyanMaster
+                    )
                 }
 
                 Row(
