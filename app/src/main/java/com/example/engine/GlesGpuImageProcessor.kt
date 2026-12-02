@@ -30,6 +30,7 @@ class GlesGpuImageProcessor {
     private var uWidthLoc: Int = -1
     private var uHeightLoc: Int = -1
     private var uSharpnessLoc: Int = -1
+    private var uEdgeStrengthLoc: Int = -1
     private var uContrastLoc: Int = -1
     private var uSaturationLoc: Int = -1
     private var uVibranceLoc: Int = -1
@@ -37,6 +38,20 @@ class GlesGpuImageProcessor {
     private var uWbRLoc: Int = -1
     private var uWbBLoc: Int = -1
     private var uHighlightCompressLoc: Int = -1
+    private var uBlackLiftLoc: Int = -1
+    private var uShadowsLiftLoc: Int = -1
+    private var uWhitesGainLoc: Int = -1
+    private var uBlacksCrushLoc: Int = -1
+    private var uGammaLoc: Int = -1
+    private var uBrillianceLoc: Int = -1
+
+    @Volatile
+    var lastBenchmarkMs: Long? = null
+        private set
+
+    @Volatile
+    var isFastPostPassRecommended: Boolean = false
+        private set
 
     private var initialized = false
     private val probeFailed = AtomicBoolean(false)
@@ -132,6 +147,7 @@ class GlesGpuImageProcessor {
             uWidthLoc = GLES31.glGetUniformLocation(prog, "uWidth")
             uHeightLoc = GLES31.glGetUniformLocation(prog, "uHeight")
             uSharpnessLoc = GLES31.glGetUniformLocation(prog, "uSharpness")
+            uEdgeStrengthLoc = GLES31.glGetUniformLocation(prog, "uEdgeStrength")
             uContrastLoc = GLES31.glGetUniformLocation(prog, "uContrast")
             uSaturationLoc = GLES31.glGetUniformLocation(prog, "uSaturation")
             uVibranceLoc = GLES31.glGetUniformLocation(prog, "uVibrance")
@@ -139,6 +155,12 @@ class GlesGpuImageProcessor {
             uWbRLoc = GLES31.glGetUniformLocation(prog, "uWbR")
             uWbBLoc = GLES31.glGetUniformLocation(prog, "uWbB")
             uHighlightCompressLoc = GLES31.glGetUniformLocation(prog, "uHighlightCompress")
+            uBlackLiftLoc = GLES31.glGetUniformLocation(prog, "uBlackLift")
+            uShadowsLiftLoc = GLES31.glGetUniformLocation(prog, "uShadowsLift")
+            uWhitesGainLoc = GLES31.glGetUniformLocation(prog, "uWhitesGain")
+            uBlacksCrushLoc = GLES31.glGetUniformLocation(prog, "uBlacksCrush")
+            uGammaLoc = GLES31.glGetUniformLocation(prog, "uGamma")
+            uBrillianceLoc = GLES31.glGetUniformLocation(prog, "uBrilliance")
 
             val textures = IntArray(2)
             GLES31.glGenTextures(2, textures, 0)
@@ -163,22 +185,39 @@ class GlesGpuImageProcessor {
 
     /**
      * Benchmarks GLES 3.1 compute dispatch latency on a 256x256 RGBA patch.
-     * Returns duration in ms or null if unsupported.
+     * Caches [lastBenchmarkMs] and enables [isFastPostPassRecommended] when latency <= 24ms.
      */
     @Synchronized
     fun benchmarkMs(): Long? {
-        if (!ensureInitialized()) return null
+        if (!ensureInitialized()) {
+            lastBenchmarkMs = null
+            isFastPostPassRecommended = false
+            return null
+        }
         val testMat = Mat(256, 256, org.opencv.core.CvType.CV_8UC3)
         return try {
             testMat.setTo(org.opencv.core.Scalar(90.0, 120.0, 150.0))
             // Warmup
             if (!enhanceBgrInPlace(testMat, sharpness = 0.25f, contrast = 1.08f, saturation = 1.06f)) {
+                lastBenchmarkMs = null
+                isFastPostPassRecommended = false
                 return null
             }
             val t0 = System.nanoTime()
             val ok = enhanceBgrInPlace(testMat, sharpness = 0.25f, contrast = 1.08f, saturation = 1.06f)
-            if (!ok) null else ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            if (!ok) {
+                lastBenchmarkMs = null
+                isFastPostPassRecommended = false
+                null
+            } else {
+                val ms = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                lastBenchmarkMs = ms
+                isFastPostPassRecommended = ms <= 24L
+                ms
+            }
         } catch (_: Throwable) {
+            lastBenchmarkMs = null
+            isFastPostPassRecommended = false
             null
         } finally {
             testMat.release()
@@ -195,7 +234,14 @@ class GlesGpuImageProcessor {
         brightnessShift: Float = 0f,
         wbR: Float = 1f,
         wbB: Float = 1f,
-        highlightCompress: Float = 0.06f
+        highlightCompress: Float = 0.06f,
+        edgeStrength: Float = 0f,
+        dehazeBlackLift: Float = 0f,
+        shadowsLift: Float = 0f,
+        whitesGain: Float = 0f,
+        blacksCrush: Float = 0f,
+        gamma: Float = 1f,
+        brilliance: Float = 0f
     ): Boolean {
         if (!initialized || probeFailed.get()) return false
         val w = bgr.cols()
@@ -217,7 +263,14 @@ class GlesGpuImageProcessor {
             brightnessShift = brightnessShift,
             wbR = wbR,
             wbB = wbB,
-            highlightCompress = highlightCompress
+            highlightCompress = highlightCompress,
+            edgeStrength = edgeStrength,
+            dehazeBlackLift = dehazeBlackLift,
+            shadowsLift = shadowsLift,
+            whitesGain = whitesGain,
+            blacksCrush = blacksCrush,
+            gamma = gamma,
+            brilliance = brilliance
         )
         if (ok) {
             Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
@@ -227,7 +280,7 @@ class GlesGpuImageProcessor {
 
     /**
      * Zero-conversion GLES 3.1 compute shader enhancement directly on a CV_8UC4 RGBA Mat.
-     * Reuses immutable glTexStorage2D textures across same-resolution video frames.
+     * Reuses immutable glTexStorage2D textures and 18x18 shared tile cache across frames.
      */
     @Synchronized
     fun enhanceRgbaInPlace(
@@ -239,7 +292,14 @@ class GlesGpuImageProcessor {
         brightnessShift: Float = 0f,
         wbR: Float = 1f,
         wbB: Float = 1f,
-        highlightCompress: Float = 0.06f
+        highlightCompress: Float = 0.06f,
+        edgeStrength: Float = 0f,
+        dehazeBlackLift: Float = 0f,
+        shadowsLift: Float = 0f,
+        whitesGain: Float = 0f,
+        blacksCrush: Float = 0f,
+        gamma: Float = 1f,
+        brilliance: Float = 0f
     ): Boolean {
         if (!initialized || probeFailed.get()) return false
         val w = rgba.cols()
@@ -313,13 +373,20 @@ class GlesGpuImageProcessor {
             GLES31.glUniform1i(uWidthLoc, w)
             GLES31.glUniform1i(uHeightLoc, h)
             GLES31.glUniform1f(uSharpnessLoc, sharpness.coerceIn(0f, 0.90f))
-            GLES31.glUniform1f(uContrastLoc, contrast.coerceIn(0.90f, 1.35f))
+            if (uEdgeStrengthLoc >= 0) GLES31.glUniform1f(uEdgeStrengthLoc, edgeStrength.coerceIn(0f, 0.45f))
+            GLES31.glUniform1f(uContrastLoc, contrast.coerceIn(0.85f, 1.35f))
             GLES31.glUniform1f(uSaturationLoc, saturation.coerceIn(0.85f, 1.35f))
             if (uVibranceLoc >= 0) GLES31.glUniform1f(uVibranceLoc, vibrance.coerceIn(0f, 0.75f))
             if (uBrightnessLoc >= 0) GLES31.glUniform1f(uBrightnessLoc, (brightnessShift / 255f).coerceIn(-0.08f, 0.08f))
             if (uWbRLoc >= 0) GLES31.glUniform1f(uWbRLoc, wbR.coerceIn(0.85f, 1.18f))
             if (uWbBLoc >= 0) GLES31.glUniform1f(uWbBLoc, wbB.coerceIn(0.85f, 1.18f))
             if (uHighlightCompressLoc >= 0) GLES31.glUniform1f(uHighlightCompressLoc, highlightCompress.coerceIn(0f, 0.36f))
+            if (uBlackLiftLoc >= 0) GLES31.glUniform1f(uBlackLiftLoc, (dehazeBlackLift / 255f).coerceIn(0f, 0.04f))
+            if (uShadowsLiftLoc >= 0) GLES31.glUniform1f(uShadowsLiftLoc, shadowsLift.coerceIn(0f, 0.25f))
+            if (uWhitesGainLoc >= 0) GLES31.glUniform1f(uWhitesGainLoc, whitesGain.coerceIn(0f, 0.20f))
+            if (uBlacksCrushLoc >= 0) GLES31.glUniform1f(uBlacksCrushLoc, blacksCrush.coerceIn(0f, 0.15f))
+            if (uGammaLoc >= 0) GLES31.glUniform1f(uGammaLoc, gamma.coerceIn(0.80f, 1.25f))
+            if (uBrillianceLoc >= 0) GLES31.glUniform1f(uBrillianceLoc, brilliance.coerceIn(0f, 0.30f))
 
             GLES31.glBindImageTexture(0, texIn, 0, false, 0, GLES31.GL_READ_ONLY, GLES31.GL_RGBA8)
             GLES31.glBindImageTexture(1, texOut, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES31.GL_RGBA8)
@@ -426,6 +493,7 @@ class GlesGpuImageProcessor {
             uniform int uWidth;
             uniform int uHeight;
             uniform float uSharpness;
+            uniform float uEdgeStrength;
             uniform float uContrast;
             uniform float uSaturation;
             uniform float uVibrance;
@@ -433,40 +501,142 @@ class GlesGpuImageProcessor {
             uniform float uWbR;
             uniform float uWbB;
             uniform float uHighlightCompress;
+            uniform float uBlackLift;
+            uniform float uShadowsLift;
+            uniform float uWhitesGain;
+            uniform float uBlacksCrush;
+            uniform float uGamma;
+            uniform float uBrilliance;
+
+            shared vec3 sTile[18][18];
+
+            float lumaRec601(vec3 c) {
+                return dot(c, vec3(0.299, 0.587, 0.114));
+            }
 
             void main() {
+                ivec2 maxCoord = ivec2(max(uWidth - 1, 0), max(uHeight - 1, 0));
+                ivec2 baseOrigin = ivec2(gl_WorkGroupID.xy) * 16 - ivec2(1, 1);
+                uint tid = gl_LocalInvocationID.y * 16u + gl_LocalInvocationID.x;
+
+                // Cooperative 18x18 shared tile load (324 texels across 256 threads, uniform barrier)
+                int tx0 = int(tid % 18u);
+                int ty0 = int(tid / 18u);
+                ivec2 gCoord0 = clamp(baseOrigin + ivec2(tx0, ty0), ivec2(0), maxCoord);
+                sTile[ty0][tx0] = imageLoad(uInput, gCoord0).rgb;
+
+                if (tid < 68u) {
+                    uint idx1 = tid + 256u;
+                    int tx1 = int(idx1 % 18u);
+                    int ty1 = int(idx1 / 18u);
+                    ivec2 gCoord1 = clamp(baseOrigin + ivec2(tx1, ty1), ivec2(0), maxCoord);
+                    sTile[ty1][tx1] = imageLoad(uInput, gCoord1).rgb;
+                }
+
+                memoryBarrierShared();
+                barrier();
+
                 ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
                 if (pos.x >= uWidth || pos.y >= uHeight) return;
 
-                vec3 c = imageLoad(uInput, pos).rgb;
-                vec3 n = imageLoad(uInput, ivec2(pos.x, max(pos.y - 1, 0))).rgb;
-                vec3 s = imageLoad(uInput, ivec2(pos.x, min(pos.y + 1, uHeight - 1))).rgb;
-                vec3 w = imageLoad(uInput, ivec2(max(pos.x - 1, 0), pos.y)).rgb;
-                vec3 e = imageLoad(uInput, ivec2(min(pos.x + 1, uWidth - 1), pos.y)).rgb;
+                int sx = int(gl_LocalInvocationID.x) + 1;
+                int sy = int(gl_LocalInvocationID.y) + 1;
 
-                // 1. Halo-clamped directional detail sharpening / deblurring
-                vec3 minN = min(c, min(min(n, s), min(w, e)));
-                vec3 maxN = max(c, max(max(n, s), max(w, e)));
-                vec3 blur = (n + s + w + e) * 0.25;
-                vec3 detail = c - blur;
-                vec3 res = clamp(c + detail * uSharpness, minN, maxN);
+                vec3 tl = sTile[sy - 1][sx - 1];
+                vec3 tc = sTile[sy - 1][sx];
+                vec3 tr = sTile[sy - 1][sx + 1];
+                vec3 ml = sTile[sy][sx - 1];
+                vec3 mc = sTile[sy][sx];
+                vec3 mr = sTile[sy][sx + 1];
+                vec3 bl = sTile[sy + 1][sx - 1];
+                vec3 bc = sTile[sy + 1][sx];
+                vec3 br = sTile[sy + 1][sx + 1];
 
-                // 2. Auto White Balance correction
+                float lTL = lumaRec601(tl);
+                float lT  = lumaRec601(tc);
+                float lTR = lumaRec601(tr);
+                float lL  = lumaRec601(ml);
+                float lC  = lumaRec601(mc);
+                float lR  = lumaRec601(mr);
+                float lBL = lumaRec601(bl);
+                float lB  = lumaRec601(bc);
+                float lBR = lumaRec601(br);
+
+                float lMinCross = min(lC, min(min(lT, lB), min(lL, lR)));
+                float lMaxCross = max(lC, max(max(lT, lB), max(lL, lR)));
+                float lMin8 = min(lMinCross, min(min(lTL, lTR), min(lBL, lBR)));
+                float lMax8 = max(lMaxCross, max(max(lTL, lTR), max(lBL, lBR)));
+
+                // 1. Clean-Room Luma-CAS (luminance contrast-adaptive sharpening)
+                float distLow = max(lC - lMin8, 0.0);
+                float distHigh = max(lMax8 - lC, 0.0);
+                float headroom = min(distLow, distHigh);
+                float contrastSpan = max(lMax8 - lMin8, 0.0001);
+                float casWeight = clamp(sqrt(headroom / max(lMax8, 0.05)), 0.0, 1.0) * smoothstep(0.015, 0.08, contrastSpan);
+                float lBlur4 = (lT + lB + lL + lR) * 0.25;
+                float casDelta = (lC - lBlur4) * (uSharpness * 1.35 * casWeight);
+
+                // 2. Clean-Room 8-Neighbor Sobel Band-Pass Edge Gating
+                float gx = (-lTL - 2.0 * lL - lBL) + (lTR + 2.0 * lR + lBR);
+                float gy = (-lTL - 2.0 * lT - lTR) + (lBL + 2.0 * lB + lBR);
+                float gradMag = length(vec2(gx, gy)) * 0.25;
+                float edgeGate = smoothstep(0.035, 0.14, gradMag) * (1.0 - 0.55 * smoothstep(0.32, 0.72, gradMag));
+                float lAvg8 = (lT + lB + lL + lR + lTL + lTR + lBL + lBR) * 0.125;
+                float edgeDelta = (lC - lAvg8) * (uEdgeStrength * 1.45 * edgeGate);
+
+                float lSharp = clamp(lC + casDelta + edgeDelta, lMin8, lMax8);
+                vec3 res = (lC > 0.0001) ? clamp(mc * (lSharp / lC), 0.0, 1.0) : mc;
+
+                // 3. Neutral-Weighted Auto White Balance
                 res.r *= uWbR;
                 res.b *= uWbB;
                 res = clamp(res, 0.0, 1.25);
 
-                // 3. Tone S-curve contrast + brightness + highlight soft shoulder
-                float lumIn = max(dot(res, vec3(0.299, 0.587, 0.114)), 0.0001);
-                float lumOut = ((lumIn - 0.5) * uContrast + 0.5) + uBrightness;
-                if (lumOut > 0.76 && uHighlightCompress > 0.001) {
-                    lumOut = 0.76 + (lumOut - 0.76) * (1.0 - uHighlightCompress);
+                // 4. 5th-Percentile Dehaze + Filmic Toe/Shoulder S-Curve Luminance Grading
+                float lumIn = max(lumaRec601(res), 0.0001);
+                float x = lumIn;
+                if (uBlackLift > 0.0005) {
+                    x = clamp((x - uBlackLift) / (1.0 - uBlackLift), 0.0, 1.0);
                 }
-                lumOut = clamp(lumOut, 0.0, 1.0);
+                x = pow(max(x, 0.0001), clamp(uGamma, 0.80, 1.25));
+                if (uBlacksCrush > 0.001 && x < 0.25) {
+                    float wCrush = pow((0.25 - x) / 0.25, 1.6);
+                    x = max(x - wCrush * uBlacksCrush * 0.11, 0.0);
+                }
+                if (uShadowsLift > 0.001) {
+                    float dSh = (x - 0.25) / 0.141;
+                    float wSh = exp(-0.5 * dSh * dSh) * clamp(x / 0.094, 0.0, 1.0);
+                    x += wSh * uShadowsLift * 0.372;
+                }
+                if (uBrilliance > 0.001) {
+                    float midW = clamp(4.0 * x * (1.0 - x), 0.0, 1.0);
+                    x += uBrilliance * 0.12 * midW;
+                }
+                x = clamp(x, 0.0, 1.0);
+                if (uContrast >= 1.0) {
+                    float sFactor = clamp((uContrast - 1.0) * 2.0, 0.0, 1.0);
+                    float sCurve = x * x * (3.0 - 2.0 * x);
+                    x = mix(x, sCurve, sFactor);
+                    if (uContrast > 1.5) {
+                        x = (x - 0.5) * (uContrast / 1.5) + 0.5;
+                    }
+                } else {
+                    x = (x - 0.5) * uContrast + 0.5;
+                }
+                x += uBrightness;
+                if (uWhitesGain > 0.001) {
+                    float dWh = (x - 0.753) / 0.118;
+                    float taperWh = clamp((1.0 - x) / 0.11, 0.0, 1.0);
+                    x += exp(-0.5 * dWh * dWh) * taperWh * uWhitesGain * 0.294;
+                }
+                if (x > 0.76 && uHighlightCompress > 0.001) {
+                    x = 0.76 + (x - 0.76) * (1.0 - uHighlightCompress);
+                }
+                float lumOut = clamp(x, 0.0, 1.0);
                 res = clamp(res * (lumOut / lumIn), 0.0, 1.0);
 
-                // 4. Selective Vibrance + Skin-Tone Protected Saturation
-                float luma = dot(res, vec3(0.299, 0.587, 0.114));
+                // 5. Selective Vibrance + Feathered YCrCb Skin-Tone Shield
+                float luma = lumaRec601(res);
                 float maxC = max(res.r, max(res.g, res.b));
                 float minC = min(res.r, min(res.g, res.b));
                 float localSat = (maxC > 0.0001) ? clamp((maxC - minC) / maxC, 0.0, 1.0) : 0.0;

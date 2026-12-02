@@ -312,7 +312,8 @@ data class VideoQualityAnalysis(
     val whiteBalanceShiftB: Float,     // G/B deviation
     val compressionArtifactScore: Float, // Blockiness ratio >= 1.0
     val edgeDensity: Float,            // Sobel high-gradient ratio 0..1
-    val conditionTags: List<String>
+    val conditionTags: List<String>,
+    val darkFloorLuma: Float = 12f     // 5th-percentile luma floor for outlier-safe dehazing
 )
 
 data class AdaptiveAdjustmentParams(
@@ -349,7 +350,8 @@ data class AdaptiveAdjustmentParams(
     val enableSmoothness: Boolean = true,
     val motionSmoothStrength: Float = 0.45f,
     val allowFrameInterpolation: Boolean = true,
-    val adjustmentSummary: String
+    val adjustmentSummary: String,
+    val dehazeBlackLift: Float = 0f   // 0..6.0 luma levels lifted from 5th-percentile dark floor
 )
 
 enum class ProcessingStage(val title: String) {

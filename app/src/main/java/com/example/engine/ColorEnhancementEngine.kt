@@ -8,6 +8,7 @@ import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -64,9 +65,156 @@ object ColorMath {
     }
 
     /**
-     * Enhances a single linear-8bit RGB pixel with White Balance, Contrast S-curve, Highlight Roll-off,
-     * Brightness/Shadows lift, Selective Vibrance, Saturation, and Skin Protection.
-     * Packed into ARGB int with original alpha preserved.
+     * Neutral-Weighted Auto White Balance: computes G/R and G/B gray-world ratios primarily
+     * from low-saturation, mid-tone pixels (S <= 0.306, V in [45..235]/255) so scenes
+     * dominated by vivid green foliage, blue sky, or sunset warmth do not skew white balance.
+     */
+    fun computeNeutralWeightedWbShifts(argbPixels: IntArray): Pair<Float, Float> {
+        if (argbPixels.isEmpty()) return 1.0f to 1.0f
+        var sumR = 0.0
+        var sumG = 0.0
+        var sumB = 0.0
+        var count = 0
+
+        for (px in argbPixels) {
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val maxC = max(r, max(g, b))
+            val minC = min(r, min(g, b))
+            val sat = if (maxC > 0) (maxC - minC).toFloat() / maxC.toFloat() else 0f
+            if (maxC in 45..235 && sat <= 0.306f) {
+                sumR += r
+                sumG += g
+                sumB += b
+                count++
+            }
+        }
+        val minRequired = max(1, (argbPixels.size * 0.05).roundToInt())
+        if (count < minRequired) {
+            sumR = 0.0; sumG = 0.0; sumB = 0.0; count = 0
+            for (px in argbPixels) {
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                val maxC = max(r, max(g, b))
+                val minC = min(r, min(g, b))
+                val sat = if (maxC > 0) (maxC - minC).toFloat() / maxC.toFloat() else 0f
+                if (maxC in 40..240 && sat <= 0.45f) {
+                    sumR += r
+                    sumG += g
+                    sumB += b
+                    count++
+                }
+            }
+        }
+        if (count < minRequired) {
+            sumR = 0.0; sumG = 0.0; sumB = 0.0; count = argbPixels.size
+            for (px in argbPixels) {
+                sumR += (px ushr 16) and 0xFF
+                sumG += (px ushr 8) and 0xFF
+                sumB += px and 0xFF
+            }
+        }
+        val n = count.coerceAtLeast(1).toDouble()
+        val meanR = (sumR / n).coerceAtLeast(1.0)
+        val meanG = (sumG / n).coerceAtLeast(1.0)
+        val meanB = (sumB / n).coerceAtLeast(1.0)
+        val shiftR = (meanG / meanR).toFloat().coerceIn(0.6f, 1.5f)
+        val shiftB = (meanG / meanB).toFloat().coerceIn(0.6f, 1.5f)
+        return shiftR to shiftB
+    }
+
+    /**
+     * Computes a percentile luminance floor (default 5th percentile) from a 256-bin histogram,
+     * ignoring dark letterbox borders or isolated outlier black pixels.
+     */
+    fun computePercentileLumaFloor(grayBytes: ByteArray, percentile: Float = 0.05f): Float {
+        if (grayBytes.isEmpty()) return 12f
+        val hist = IntArray(256)
+        for (b in grayBytes) {
+            hist[b.toInt() and 0xFF]++
+        }
+        val target = (grayBytes.size * percentile.coerceIn(0.01f, 0.25f)).roundToInt().coerceAtLeast(1)
+        var cumulative = 0
+        for (bin in 0..255) {
+            cumulative += hist[bin]
+            if (cumulative >= target) {
+                return bin.toFloat()
+            }
+        }
+        return 0f
+    }
+
+    /**
+     * Evaluates the clean-room Filmic Toe/Shoulder S-Curve normalized luminance transform [0..1] -> [0..1].
+     * Smoothly transitions between identity and C1 Hermite smoothstep for contrast > 1.0 so
+     * midtone contrast gains pop cleanly while shadows (toe) and highlights (shoulder) taper softly.
+     */
+    fun applyFilmicToneNormalized(lumNorm: Double, params: AdaptiveAdjustmentParams): Double {
+        val blackLiftNorm = (params.dehazeBlackLift.toDouble() / 255.0).coerceIn(0.0, 0.04)
+        var x = if (blackLiftNorm > 0.0005) {
+            ((lumNorm - blackLiftNorm) / (1.0 - blackLiftNorm)).coerceIn(0.0, 1.0)
+        } else {
+            lumNorm.coerceIn(0.0, 1.0)
+        }
+
+        val invGamma = params.gamma.toDouble().coerceIn(0.80, 1.25)
+        x = x.pow(invGamma)
+
+        val blacksAmt = params.blacksCrush.toDouble().coerceIn(0.0, 0.15)
+        if (blacksAmt > 0.001 && x < 0.25) {
+            val w = ((0.25 - x) / 0.25).pow(1.6)
+            x = (x - w * blacksAmt * 0.11).coerceAtLeast(0.0)
+        }
+
+        val shadowsAmt = params.shadowsLift.toDouble().coerceIn(0.0, 0.25)
+        if (shadowsAmt > 0.001) {
+            val d = (x - 0.25) / 0.141
+            val w = exp(-0.5 * d * d) * (x / 0.094).coerceAtMost(1.0)
+            x += w * shadowsAmt * 0.372
+        }
+
+        val brillianceAmt = params.brillianceStrength.toDouble().coerceIn(0.0, 0.30)
+        if (brillianceAmt > 0.001) {
+            val midW = (4.0 * x * (1.0 - x)).coerceIn(0.0, 1.0)
+            x += brillianceAmt * 0.12 * midW
+        }
+
+        val contrast = params.contrastGain.toDouble().coerceIn(0.80, 1.35)
+        x = x.coerceIn(0.0, 1.0)
+        if (contrast >= 1.0) {
+            val sFactor = ((contrast - 1.0) * 2.0).coerceIn(0.0, 1.0)
+            val sCurve = x * x * (3.0 - 2.0 * x)
+            x = x * (1.0 - sFactor) + sCurve * sFactor
+            if (contrast > 1.5) {
+                x = (x - 0.5) * (contrast / 1.5) + 0.5
+            }
+        } else {
+            x = (x - 0.5) * contrast + 0.5
+        }
+
+        x += params.brightnessShift.toDouble() / 255.0
+
+        val whitesAmt = params.whitesGain.toDouble().coerceIn(0.0, 0.20)
+        if (whitesAmt > 0.001) {
+            val d = (x - 0.753) / 0.118
+            val taper = ((1.0 - x) / 0.11).coerceIn(0.0, 1.0)
+            x += exp(-0.5 * d * d) * taper * whitesAmt * 0.294
+        }
+
+        val hlCompress = params.exposureHighlightCompress.toDouble().coerceIn(0.0, 0.40)
+        if (hlCompress > 0.005 && x > 0.76) {
+            val excess = x - 0.76
+            x = 0.76 + excess * (1.0 - hlCompress)
+        }
+        return x.coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * Enhances a single linear-8bit RGB pixel with White Balance, Filmic Contrast S-curve,
+     * 5th-percentile Dehazing, Highlight Roll-off, Brightness/Shadows lift, Selective Vibrance,
+     * Saturation, and Skin Protection. Packed into ARGB int with original alpha preserved.
      */
     fun enhancePixelArgb(
         argb: Int,
@@ -82,23 +230,9 @@ object ColorMath {
         var g = (g0 * params.wbGainG).coerceIn(0f, 1.25f)
         var b = (b0 * params.wbGainB).coerceIn(0f, 1.25f)
 
-        // 2. Luminance-domain shadow lift + contrast + highlight shoulder roll-off
+        // 2. Luminance-domain Filmic S-curve + dehazing + shadow/highlight mastering
         val lumIn = (0.299f * r + 0.587f * g + 0.114f * b).coerceAtLeast(1e-4f)
-        var lumOut = lumIn
-        if (params.shadowsLift > 0.002f) {
-            val sW = (1f - lumOut).coerceIn(0f, 1f)
-            lumOut += params.shadowsLift * 0.22f * sW * (1f - sW) * 4f
-        }
-        if (params.brillianceStrength > 0.002f) {
-            val midW = (4f * lumOut * (1f - lumOut)).coerceIn(0f, 1f)
-            lumOut += params.brillianceStrength * 0.14f * midW
-        }
-        lumOut = ((lumOut - 0.5f) * params.contrastGain + 0.5f) + (params.brightnessShift / 255f)
-        if (params.exposureHighlightCompress > 0.002f && lumOut > 0.76f) {
-            val excess = lumOut - 0.76f
-            lumOut = 0.76f + excess * (1f - params.exposureHighlightCompress)
-        }
-        lumOut = lumOut.coerceIn(0f, 1f)
+        val lumOut = applyFilmicToneNormalized(lumIn.toDouble(), params).toFloat()
         val lumScale = lumOut / lumIn
         r *= lumScale
         g *= lumScale

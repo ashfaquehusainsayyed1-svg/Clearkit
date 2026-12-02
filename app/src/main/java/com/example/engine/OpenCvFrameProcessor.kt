@@ -17,7 +17,6 @@ import org.opencv.imgproc.CLAHE
 import org.opencv.imgproc.Imgproc
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -217,7 +216,11 @@ class OpenCvFrameProcessor(
             outDims.tilesPerFrame > 0 &&
             outDims.aiTileSize > 0 &&
             (speedDecision?.runNeuralSrNow ?: true)
-        val useSinglePassGpuColorShader = !shouldRunNeuralSr && onnxEngine.isGlesGpuReady
+        val usePostSrGpuShader = shouldRunNeuralSr &&
+            onnxEngine.isGlesGpuReady &&
+            onnxEngine.gpuProcessor.isFastPostPassRecommended
+        val useSinglePassGpuColorShader = onnxEngine.isGlesGpuReady &&
+            (!shouldRunNeuralSr || usePostSrGpuShader)
 
         var shaderHandledInPlace = false
 
@@ -313,6 +316,7 @@ class OpenCvFrameProcessor(
                     faceEnhanceStrength = params.faceEnhanceStrength,
                     isSceneCut = isSceneCut,
                     modeBudgetFrameMs = modeBudgetFrameMs,
+                    applyCpuPostSharpen = !usePostSrGpuShader,
                     isCancelled = isCancelled,
                     logger = logger,
                     onTileProgress = onUpscaleTileProgress
@@ -322,39 +326,53 @@ class OpenCvFrameProcessor(
                 staticTilesReused = outcome.staticTilesReused
                 usedFallback = outcome.usedLightweightFallback
                 fallbackReason = outcome.fallbackReason
-                accelLabel = outcome.activeAccelerationLabel
+                accelLabel = if (usePostSrGpuShader && !outcome.usedLightweightFallback) {
+                    "${outcome.activeAccelerationLabel} + GLES 3.1"
+                } else {
+                    outcome.activeAccelerationLabel
+                }
                 ownedAiMat = outcome.outputBgr
                 activeMat = ownedAiMat
             } else {
                 if (activeMat.cols() != outDims.width || activeMat.rows() != outDims.height) {
                     val aligned = alignedScratch ?: Mat().also { alignedScratch = it }
+                    val interp = if (outDims.width < activeMat.cols() || outDims.height < activeMat.rows()) {
+                        Imgproc.INTER_AREA
+                    } else {
+                        Imgproc.INTER_CUBIC
+                    }
                     Imgproc.resize(
                         activeMat,
                         aligned,
                         Size(outDims.width.toDouble(), outDims.height.toDouble()),
                         0.0,
                         0.0,
-                        Imgproc.INTER_CUBIC
+                        interp
                     )
                     activeMat = aligned
                 }
                 if (!useSinglePassGpuColorShader && (params.sharpnessAmount > 0.03f || params.deblurStrength > 0.1f)) {
                     val totalSharp = (params.sharpnessAmount + params.edgeEnhancementAmount * 0.35f + params.deblurStrength * 0.22f)
-                        .coerceIn(0.08f, 0.48f)
-                    applyFastUnsharpMask(activeMat, totalSharp, params.edgeEnhancementAmount)
+                        .coerceIn(0.08f, 0.42f)
+                    applyFastUnsharpMask(activeMat, totalSharp)
                 }
             }
 
             // Ensure exact target output resolution
             if (activeMat.cols() != outDims.width || activeMat.rows() != outDims.height) {
                 val aligned = alignedScratch ?: Mat().also { alignedScratch = it }
+                val interp = if (outDims.width < activeMat.cols() || outDims.height < activeMat.rows()) {
+                    Imgproc.INTER_AREA
+                } else {
+                    Imgproc.INTER_CUBIC
+                }
                 Imgproc.resize(
                     activeMat,
                     aligned,
                     Size(outDims.width.toDouble(), outDims.height.toDouble()),
                     0.0,
                     0.0,
-                    Imgproc.INTER_CUBIC
+                    interp
                 )
                 activeMat = aligned
             }
@@ -366,10 +384,15 @@ class OpenCvFrameProcessor(
                 }
             Imgproc.cvtColor(activeMat, rgbaMat, Imgproc.COLOR_BGR2RGBA)
 
-            // Zero-conversion GPU compute pass directly on RGBA Mat (Color + Vibrance + WB + Deblur)
+            // Zero-conversion GPU compute pass directly on RGBA Mat (Luma-CAS + Sobel Edge + WB + Filmic S-Curve + Dehaze + Vibrance)
             if (useSinglePassGpuColorShader) {
-                val sharpness = (params.sharpnessAmount + params.edgeEnhancementAmount * 0.35f + params.deblurStrength * 0.25f)
-                    .coerceIn(0.12f, 0.65f)
+                val sharpness = if (usePostSrGpuShader) {
+                    (params.deblurStrength * 0.22f + params.aiSharpening * 0.28f + params.sharpnessAmount * 0.35f)
+                        .coerceIn(0.14f, 0.56f)
+                } else {
+                    (params.sharpnessAmount + params.deblurStrength * 0.25f)
+                        .coerceIn(0.12f, 0.56f)
+                }
                 val gpuOk = onnxEngine.gpuProcessor.enhanceRgbaInPlace(
                     rgba = rgbaMat,
                     sharpness = sharpness,
@@ -379,13 +402,22 @@ class OpenCvFrameProcessor(
                     brightnessShift = params.brightnessShift,
                     wbR = params.wbGainR,
                     wbB = params.wbGainB,
-                    highlightCompress = params.exposureHighlightCompress
+                    highlightCompress = params.exposureHighlightCompress,
+                    edgeStrength = params.edgeEnhancementAmount,
+                    dehazeBlackLift = params.dehazeBlackLift,
+                    shadowsLift = params.shadowsLift,
+                    whitesGain = params.whitesGain,
+                    blacksCrush = params.blacksCrush,
+                    gamma = params.gamma,
+                    brilliance = params.brillianceStrength
                 )
                 shaderHandledInPlace = gpuOk
                 if (!gpuOk) {
                     // CPU safety fallback if GLES failed mid-frame
                     colorEngine.applyFastColorEnhancementBgr(activeMat, params, applyToneLut = true)
-                    applyFastUnsharpMask(activeMat, sharpness, params.edgeEnhancementAmount)
+                    val fallbackCpuSharp = (params.sharpnessAmount + params.edgeEnhancementAmount * 0.35f + params.deblurStrength * 0.22f)
+                        .coerceIn(0.08f, 0.42f)
+                    applyFastUnsharpMask(activeMat, fallbackCpuSharp)
                     Imgproc.cvtColor(activeMat, rgbaMat, Imgproc.COLOR_BGR2RGBA)
                 }
             }
@@ -465,7 +497,9 @@ class OpenCvFrameProcessor(
                 params.shadowsLift >= 0.01f ||
                 params.blacksCrush >= 0.01f ||
                 params.whitesGain >= 0.01f ||
-                params.exposureHighlightCompress >= 0.01f
+                params.exposureHighlightCompress >= 0.01f ||
+                params.dehazeBlackLift >= 0.4f ||
+                params.brillianceStrength >= 0.01f
             )
 
         if (!needDnCnn && !runHeavyFilters && !needToneLut && !needChroma) {
@@ -507,15 +541,6 @@ class OpenCvFrameProcessor(
                 if (params.deblockingStrength > 0.28f) {
                     Imgproc.medianBlur(channels[1], channels[1], 3)
                     Imgproc.medianBlur(channels[2], channels[2], 3)
-                }
-
-                if (params.dehazingStrength > 0.02f) {
-                    val minVal = Core.minMaxLoc(yChan).minVal
-                    val blackLift = (minVal * params.dehazingStrength * 0.40).coerceIn(0.0, 8.0)
-                    if (blackLift > 0.5) {
-                        val scale = 255.0 / (255.0 - blackLift)
-                        yChan.convertTo(yChan, CvType.CV_8UC1, scale, -blackLift * scale)
-                    }
                 }
 
                 if (params.claheClipLimit > 0.22) {
@@ -580,7 +605,9 @@ class OpenCvFrameProcessor(
             append(params.exposureHighlightCompress).append('|')
             append(params.shadowsLift).append('|')
             append(params.whitesGain).append('|')
-            append(params.blacksCrush)
+            append(params.blacksCrush).append('|')
+            append(params.dehazeBlackLift).append('|')
+            append(params.brillianceStrength)
         }
         val existing = toneLutMat
         if (existing != null && cachedLutKey == key) {
@@ -653,11 +680,11 @@ class OpenCvFrameProcessor(
         cachedSatKey = key
     }
 
-    private fun applyFastUnsharpMask(bgr: Mat, sharpnessAmount: Float, edgeEnhanceAmount: Float) {
-        val totalAmount = (sharpnessAmount + edgeEnhanceAmount * 0.35f).coerceIn(0.05f, 0.42f)
+    private fun applyFastUnsharpMask(bgr: Mat, totalAmount: Float) {
+        val clampedAmount = totalAmount.coerceIn(0.05f, 0.42f)
         val blurred = blurScratch ?: Mat().also { blurScratch = it }
         Imgproc.GaussianBlur(bgr, blurred, Size(0.0, 0.0), 1.0)
-        Core.addWeighted(bgr, 1.0 + totalAmount, blurred, -totalAmount.toDouble(), 0.0, bgr)
+        Core.addWeighted(bgr, 1.0 + clampedAmount, blurred, -clampedAmount.toDouble(), 0.0, bgr)
     }
 
     companion object {
@@ -706,41 +733,9 @@ class OpenCvFrameProcessor(
 
         fun buildToneLutArray(params: AdaptiveAdjustmentParams): ByteArray {
             val lutData = ByteArray(256)
-            val invGamma = params.gamma.toDouble().coerceIn(0.80, 1.25)
-            val shadowsAmt = params.shadowsLift.toDouble().coerceIn(0.0, 0.25)
-            val blacksAmt = params.blacksCrush.toDouble().coerceIn(0.0, 0.15)
-            val whitesAmt = params.whitesGain.toDouble().coerceIn(0.0, 0.20)
-            val hlCompress = params.exposureHighlightCompress.toDouble().coerceIn(0.0, 0.40)
-
             var prevOut = 0
             for (i in 0..255) {
-                var v = (i / 255.0).pow(invGamma) * 255.0
-
-                if (blacksAmt > 0.001 && i < 64) {
-                    val weight = ((64.0 - i) / 64.0).pow(1.6)
-                    v -= weight * blacksAmt * 28.0
-                }
-
-                if (shadowsAmt > 0.001) {
-                    val dist = (i - 64.0) / 36.0
-                    val weight = exp(-0.5 * dist * dist) * (i / 24.0).coerceAtMost(1.0)
-                    v += weight * shadowsAmt * 95.0
-                }
-
-                v = ((v - 128.0) * params.contrastGain.toDouble()) + 128.0 + params.brightnessShift.toDouble()
-
-                if (whitesAmt > 0.001) {
-                    val dist = (i - 192.0) / 30.0
-                    val taper = ((255.0 - i) / 28.0).coerceIn(0.0, 1.0)
-                    val weight = exp(-0.5 * dist * dist) * taper
-                    v += weight * whitesAmt * 75.0
-                }
-
-                if (hlCompress > 0.005 && v > 195.0) {
-                    val excess = v - 195.0
-                    v = 195.0 + excess * (1.0 - hlCompress)
-                }
-
+                val v = ColorMath.applyFilmicToneNormalized(i / 255.0, params) * 255.0
                 val clamped = v.roundToInt().coerceIn(prevOut, 255)
                 prevOut = clamped
                 lutData[i] = clamped.toByte()

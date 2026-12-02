@@ -258,6 +258,7 @@ class SmartAutoAdjustmentEngine {
         val wbB = samples.sumOf { it.whiteBalanceShiftB.toDouble() }.toFloat() / n
         val blockiness = samples.sumOf { it.compressionArtifactScore.toDouble() }.toFloat() / n
         val edgeDens = samples.sumOf { it.edgeDensity.toDouble() }.toFloat() / n
+        val darkFloor = samples.sumOf { it.darkFloorLuma.toDouble() }.toFloat() / n
 
         val tags = buildList {
             if (avgB < 78f || darkR > 0.35f) add("Underexposed / Dark")
@@ -284,7 +285,8 @@ class SmartAutoAdjustmentEngine {
             whiteBalanceShiftB = wbB,
             compressionArtifactScore = blockiness,
             edgeDensity = edgeDens,
-            conditionTags = tags
+            conditionTags = tags,
+            darkFloorLuma = darkFloor
         )
     }
 
@@ -435,6 +437,8 @@ class SmartAutoAdjustmentEngine {
 
         val aiStrength = (profile.aiStrengthPercent / 100f).coerceIn(0.20f, 0.96f)
         val faceEnhanceStrength = (profile.faceEnhancePercent / 100f).coerceIn(0.20f, 0.95f)
+        val clampedDehazing = dehazing.coerceIn(0f, 0.22f)
+        val dehazeBlackLift = (analysis.darkFloorLuma.coerceIn(0f, 64f) * clampedDehazing * 0.35f).coerceIn(0f, 6.0f)
 
         return AdaptiveAdjustmentParams(
             profileId = profile.id,
@@ -451,7 +455,7 @@ class SmartAutoAdjustmentEngine {
             denoiseStrength = denoiseStrength.coerceIn(0.05f, 0.88f),
             useAiDenoise = useAiDenoise,
             deblockingStrength = deblockingStrength.coerceIn(0.05f, 0.80f),
-            dehazingStrength = dehazing.coerceIn(0f, 0.22f),
+            dehazingStrength = clampedDehazing,
             sharpnessAmount = sharpnessAmount.coerceIn(0.06f, 0.45f),
             edgeEnhancementAmount = edgeEnhancement.coerceIn(0.03f, 0.35f),
             flickerReductionAlpha = flickerAlpha,
@@ -476,7 +480,8 @@ class SmartAutoAdjustmentEngine {
                     append(" • ")
                     append(notes.joinToString(" • "))
                 }
-            }
+            },
+            dehazeBlackLift = dehazeBlackLift
         )
     }
 
@@ -541,7 +546,24 @@ class SmartAutoAdjustmentEngine {
             val satMean = Core.mean(hsvChannels[1]).`val`[0].toFloat()
             hsvChannels.forEach { it.release() }
 
-            val bgrMean = Core.mean(bgr).`val`
+            // Neutral-Weighted AWB: ignore saturated foliage/sky/sunset pixels when estimating illuminant cast
+            val neutralMask = Mat()
+            val minNeutralPixels = max(1, (totalPixels * 0.05).roundToInt())
+            Core.inRange(hsv, Scalar(0.0, 0.0, 45.0), Scalar(180.0, 78.0, 235.0), neutralMask)
+            val strictCount = Core.countNonZero(neutralMask)
+            val bgrMean = if (strictCount >= minNeutralPixels) {
+                Core.mean(bgr, neutralMask).`val`
+            } else {
+                Core.inRange(hsv, Scalar(0.0, 0.0, 40.0), Scalar(180.0, 115.0, 240.0), neutralMask)
+                val relaxedCount = Core.countNonZero(neutralMask)
+                if (relaxedCount >= minNeutralPixels) {
+                    Core.mean(bgr, neutralMask).`val`
+                } else {
+                    Core.mean(bgr).`val`
+                }
+            }
+            neutralMask.release()
+
             val meanB = bgrMean[0].coerceAtLeast(1.0)
             val meanG = bgrMean[1].coerceAtLeast(1.0)
             val meanR = bgrMean[2].coerceAtLeast(1.0)
@@ -556,7 +578,12 @@ class SmartAutoAdjustmentEngine {
             val edgeDensity = (Core.countNonZero(edgeMask) / totalPixels).toFloat()
             edgeMask.release()
 
-            val blockiness = measureBlockiness(gray)
+            val rows = gray.rows()
+            val cols = gray.cols()
+            val grayBytes = ByteArray(rows * cols)
+            gray.get(0, 0, grayBytes)
+            val darkFloorLuma = ColorMath.computePercentileLumaFloor(grayBytes, percentile = 0.05f)
+            val blockiness = measureBlockiness(grayBytes, rows, cols)
 
             return VideoQualityAnalysis(
                 avgBrightness = avgBrightness,
@@ -571,7 +598,8 @@ class SmartAutoAdjustmentEngine {
                 whiteBalanceShiftB = wbShiftB,
                 compressionArtifactScore = blockiness,
                 edgeDensity = edgeDensity,
-                conditionTags = emptyList()
+                conditionTags = emptyList(),
+                darkFloorLuma = darkFloorLuma
             )
         } finally {
             gray.release()
@@ -585,12 +613,8 @@ class SmartAutoAdjustmentEngine {
         }
     }
 
-    private fun measureBlockiness(gray: Mat): Float {
-        val rows = gray.rows()
-        val cols = gray.cols()
-        if (rows < 24 || cols < 24) return 1.0f
-        val bytes = ByteArray(rows * cols)
-        gray.get(0, 0, bytes)
+    private fun measureBlockiness(bytes: ByteArray, rows: Int, cols: Int): Float {
+        if (rows < 24 || cols < 24 || bytes.size < rows * cols) return 1.0f
 
         var boundarySum = 0.0
         var boundaryCount = 0
@@ -628,6 +652,7 @@ class SmartAutoAdjustmentEngine {
         whiteBalanceShiftB = 1.0f,
         compressionArtifactScore = 1.05f,
         edgeDensity = 0.18f,
-        conditionTags = listOf("Balanced Source")
+        conditionTags = listOf("Balanced Source"),
+        darkFloorLuma = 12f
     )
 }

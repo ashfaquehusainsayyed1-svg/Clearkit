@@ -73,6 +73,7 @@ android {
   packaging {
     jniLibs {
       pickFirsts.add("lib/**/libc++_shared.so")
+      useLegacyPackaging = true
     }
   }
   testOptions {

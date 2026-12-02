@@ -84,6 +84,9 @@ C. Intel ITT API Dual-License Election (ittnotify 3.25.4 in OpenCV 4.12.0):
 - OpenCV for Android (v4.12.0)
   Copyright (C) OpenCV Team / OpenCV Foundation — Apache License 2.0
   Repository: https://github.com/opencv/opencv
+  Used across OpenCvFrameProcessor.kt, MotionSmoothnessEngine.kt, ColorEnhancementEngine.kt,
+  SmartAutoAdjustmentEngine.kt (HSV/YCrCb masking, Neutral-Weighted AWB means), and
+  OnnxAiInferenceEngine.kt (Imgproc.INTER_AREA area-averaged tile/output downscaling).
   Statically linked / HAL 3rdparty subcomponents inside libopencv_java4.so:
     * NVIDIA Carotene 0.0.1 (Copyright (C) 2014-2015, NVIDIA Corporation) — BSD 3-Clause
     * Arm KleidiCV 0.5.0 (Arm Limited) — Apache License 2.0
@@ -113,6 +116,15 @@ C. Intel ITT API Dual-License Election (ittnotify 3.25.4 in OpenCV 4.12.0):
 
 - AndroidX Media3 (v1.6.1: common, container, database, datasource, decoder, exoplayer, extractor, ui)
   Copyright (C) The Android Open Source Project — Apache License 2.0
+
+- ClearKit Clean-Room Compute Shader & Enhancement Pipeline (First-Party)
+  Files: GlesGpuImageProcessor.kt, ColorEnhancementEngine.kt, SmartAutoAdjustmentEngine.kt,
+         OpenCvFrameProcessor.kt, EnhancementProfileRepository.kt, AiTilingMath.kt
+  Implementation: First-party proprietary Kotlin and GLSL (#version 310 es) compute shader
+  (clean-room Filmic S-Curve, Neutral-Weighted AWB, 5th-percentile dehazing, Luma-CAS, and
+  8-neighbor Sobel edge gating) using Android OS platform android.opengl.GLES31 / EGL14 APIs
+  governed by the Android Software Development Kit License Agreement; contains no copied
+  third-party shader source code and introduces no additional third-party dependencies.
 
 --------------------------------------------------------------------------------
 4. ANDROIDX, KOTLIN, AND JAVA LIBRARIES

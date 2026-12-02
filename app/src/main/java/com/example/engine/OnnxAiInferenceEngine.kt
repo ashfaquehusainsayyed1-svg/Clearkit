@@ -305,6 +305,10 @@ class OnnxAiInferenceEngine(private val context: Context) {
         )
 
         glesGpuAvailable = runCatching { gpuProcessor.ensureInitialized(logger) }.getOrDefault(false)
+        if (glesGpuAvailable) {
+            val gpuBenchMs = gpuProcessor.benchmarkMs()
+            logger?.info("GLES 3.1 compute benchmark=${gpuBenchMs}ms (postSR=${gpuProcessor.isFastPostPassRecommended})")
+        }
 
         if (forceRebenchmark) {
             closeModelSessionsOnly()
@@ -677,6 +681,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
         faceEnhanceStrength: Float = 0.65f,
         isSceneCut: Boolean = false,
         modeBudgetFrameMs: Long = AiSpeedPolicy.MAX_ACCEPTABLE_AI_FRAME_MS,
+        applyCpuPostSharpen: Boolean = true,
         isCancelled: () -> Boolean,
         logger: EngineDiagnosticsLogger? = null,
         onTileProgress: (done: Int, total: Int, tileSize: Int) -> Unit = { _, _, _ -> }
@@ -740,7 +745,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
             localRgb
         } else {
             val work = srWorkRgbMat ?: Mat().also { srWorkRgbMat = it }
-            Imgproc.resize(localRgb, work, Size(srInW.toDouble(), srInH.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+            val srInterp = if (srInW < inW || srInH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+            Imgproc.resize(localRgb, work, Size(srInW.toDouble(), srInH.toDouble()), 0.0, 0.0, srInterp)
             work
         }
 
@@ -786,7 +792,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
                     validSrW = tile.width * 4
                     validSrH = tile.height * 4
                 } else {
-                    Imgproc.resize(roi, padMat, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+                    val tileInterp = if (safeTileSize < tile.width || safeTileSize < tile.height) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                    Imgproc.resize(roi, padMat, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, tileInterp)
                     validSrW = safeTileSize * 4
                     validSrH = safeTileSize * 4
                 }
@@ -830,7 +837,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 aiStrength = aiStrength,
                 detailRecovery = detailRecovery,
                 deblurStrength = deblurStrength,
-                aiSharpening = aiSharpening
+                aiSharpening = aiSharpening,
+                applyCpuPostSharpen = applyCpuPostSharpen
             )
 
             val hitLimit = !reusedSingle && AiSpeedPolicy.shouldEngageLightweightFallback(
@@ -858,7 +866,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
             if (inW == safeOutW && inH == safeOutH) {
                 localRgb.copyTo(baseRgb8u!!)
             } else {
-                Imgproc.resize(localRgb, baseRgb8u!!, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+                val baseMultiInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                Imgproc.resize(localRgb, baseRgb8u!!, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, baseMultiInterp)
             }
         }
 
@@ -901,7 +910,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 validSrW = tile.width * 4
                 validSrH = tile.height * 4
             } else {
-                Imgproc.resize(roi, padMat, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+                val tileInterp = if (safeTileSize < tile.width || safeTileSize < tile.height) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                Imgproc.resize(roi, padMat, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, tileInterp)
                 validSrW = safeTileSize * 4
                 validSrH = safeTileSize * 4
             }
@@ -1008,7 +1018,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 logger?.warn(reason)
                 nextPrepFuture?.cancel(true)
                 val fallbackSrc = baseRgb8u?.takeIf { aiBlend < 0.88 } ?: localRgb.let {
-                    Imgproc.resize(it, baseRgb8u!!, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+                    val fbInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                    Imgproc.resize(it, baseRgb8u!!, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, fbInterp)
                     baseRgb8u!!
                 }
                 val lw = enhanceFastLightweightCopy(
@@ -1053,7 +1064,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
             aiStrength = aiStrength,
             detailRecovery = detailRecovery,
             deblurStrength = deblurStrength,
-            aiSharpening = aiSharpening
+            aiSharpening = aiSharpening,
+            applyCpuPostSharpen = applyCpuPostSharpen
         )
 
         var faceMs = 0L
@@ -1108,14 +1120,16 @@ class OnnxAiInferenceEngine(private val context: Context) {
         aiStrength: Float,
         detailRecovery: Float,
         deblurStrength: Float,
-        aiSharpening: Float
+        aiSharpening: Float,
+        applyCpuPostSharpen: Boolean = true
     ) {
         val aiBlend = aiStrength.toDouble().coerceIn(0.28, 0.96)
         val base = baseRgb8u!!
         if (inW == outW && inH == outH) {
             localRgb.copyTo(base)
         } else {
-            Imgproc.resize(localRgb, base, Size(outW.toDouble(), outH.toDouble()), 0.0, 0.0, Imgproc.INTER_CUBIC)
+            val baseInterp = if (outW < inW || outH < inH) Imgproc.INTER_AREA else Imgproc.INTER_CUBIC
+            Imgproc.resize(localRgb, base, Size(outW.toDouble(), outH.toDouble()), 0.0, 0.0, baseInterp)
         }
 
         if (aiBlend < 0.88) {
@@ -1142,7 +1156,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
 
         // Apply Halo-Clamped Multi-Scale Deblur + AI Sharpening (activates previously dead params!)
         val deblurAmt = (deblurStrength * 0.28 + aiSharpening * 0.34).coerceIn(0.06, 0.52)
-        if (deblurAmt > 0.05) {
+        if (applyCpuPostSharpen && deblurAmt > 0.05) {
             applyHaloClampedSharpen(targetRgb8u, amount = deblurAmt, sigma = if (outW > 1920) 1.35 else 1.05)
         }
     }
@@ -1396,7 +1410,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
             if (exactMatch) {
                 srcRegion.copyTo(smallCh[c])
             } else {
-                Imgproc.resize(srcRegion, smallCh[c], dstSize, 0.0, 0.0, Imgproc.INTER_LINEAR)
+                val outInterp = if (dstW < safeValidW || dstH < safeValidH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                Imgproc.resize(srcRegion, smallCh[c], dstSize, 0.0, 0.0, outInterp)
             }
             if (needCrop) {
                 srcRegion.release()

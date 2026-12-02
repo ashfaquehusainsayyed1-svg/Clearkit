@@ -450,7 +450,8 @@ class SpeedBudgetGovernor(
                     runNeuralSrNow = true,
                     allowDnCnn = true,
                     allowFaceDetect = isHighDetailMode && targetMsPerFrame >= 140.0,
-                    allowFaceSr = mode == com.example.model.EnhancementMode.TWO_K && targetMsPerFrame >= 200.0,
+                    allowFaceSr = (mode == com.example.model.EnhancementMode.FHD && targetMsPerFrame >= 160.0) ||
+                        (mode == com.example.model.EnhancementMode.TWO_K && targetMsPerFrame >= 200.0),
                     maxTilesForFrame = presetTilesCap.coerceIn(1, 4),
                     tileSizeForFrame = presetTileSize,
                     tier = currentTier,

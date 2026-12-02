@@ -4,11 +4,15 @@ import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.engine.AiTilingMath
+import com.example.engine.ColorMath
 import com.example.engine.EngineDiagnosticsLogger
 import com.example.engine.EnhancementProfileRepository
 import com.example.engine.OpenCvFrameProcessor
 import com.example.engine.ResolutionCalculator
 import com.example.engine.SmartAutoAdjustmentEngine
+import com.example.engine.SpeedBudgetGovernor
+import com.example.engine.SpeedExecutionTier
+import com.example.model.AdaptiveAdjustmentParams
 import com.example.model.DeviceCapabilities
 import com.example.model.EnhancementMode
 import com.example.model.ProcessingStage
@@ -307,5 +311,109 @@ class EnhancementLogicUnitTest {
         assertEquals(384, report.finalTileSize)
         assertTrue(report.analysisReusedFromCache)
         assertEquals("AI Enhancement", ProcessingStage.ENHANCING.title)
+    }
+
+    @Test
+    fun `shortlist upgrades verify calibrated presets, FHD face SR, Filmic S-Curve, Neutral-Weighted AWB, and 5th-percentile dehazing`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val profiles = EnhancementProfileRepository(context).loadProfiles()
+        val hd = profiles.getValue(EnhancementMode.HD)
+        val hdPlus = profiles.getValue(EnhancementMode.HD_PLUS)
+        val fhd = profiles.getValue(EnhancementMode.FHD)
+        val twoK = profiles.getValue(EnhancementMode.TWO_K)
+
+        // 1. Calibrated preset ramp + FHD face SR gate
+        assertEquals(58f, hd.aiStrengthPercent, 0.1f)
+        assertEquals(72f, hdPlus.aiStrengthPercent, 0.1f)
+        assertEquals(82f, fhd.aiStrengthPercent, 0.1f)
+        assertEquals(86f, twoK.aiStrengthPercent, 0.1f)
+        assertEquals(0.25f, twoK.targetBpp, 0.001f)
+
+        val fhdGov = SpeedBudgetGovernor(
+            mode = EnhancementMode.FHD,
+            durationMs = 60_000L,
+            estimatedFrames = 1800, // 450s * 0.88 / 1800 = 220ms/frame (>= 160ms threshold)
+            presetTileSize = fhd.aiTileSize,
+            presetTilesCap = fhd.targetTilesPerFrame,
+            measuredSrTileMs = 25L,
+            deviceCapacityScore = 90
+        )
+        assertEquals(SpeedExecutionTier.FULL_NEURAL_PER_FRAME, fhdGov.activeTier)
+        assertTrue("FHD should enable Face SR when budget allows (>=160ms)", fhdGov.decisionForFrame(0, isSceneCut = true, forceLightweight = false).allowFaceSr)
+
+        // 2. Filmic S-Curve: monotonic, boosts midtone slope while keeping highlight shoulder rolled off
+        val filmicParams = AdaptiveAdjustmentParams(
+            profileId = "filmic_test",
+            brightnessShift = 0f,
+            exposureHighlightCompress = 0.06f,
+            contrastGain = 1.14f,
+            claheClipLimit = 0.5,
+            gamma = 1.0f,
+            saturationGain = 1.10f,
+            vibranceGain = 0.25f,
+            wbGainR = 1.0f,
+            wbGainG = 1.0f,
+            wbGainB = 1.0f,
+            denoiseStrength = 0.2f,
+            useAiDenoise = false,
+            deblockingStrength = 0.1f,
+            dehazingStrength = 0.1f,
+            sharpnessAmount = 0.2f,
+            edgeEnhancementAmount = 0.1f,
+            flickerReductionAlpha = 0f,
+            faceEnhanceStrength = 0.5f,
+            adjustmentSummary = "Filmic test"
+        )
+        val filmicLut = OpenCvFrameProcessor.buildToneLutArray(filmicParams)
+        for (i in 1..255) {
+            val prev = filmicLut[i - 1].toInt() and 0xFF
+            val curr = filmicLut[i].toInt() and 0xFF
+            assertTrue("Filmic LUT must remain monotonic at $i", curr >= prev)
+        }
+        val midSlope = (filmicLut[144].toInt() and 0xFF) - (filmicLut[112].toInt() and 0xFF)
+        assertTrue("Filmic S-Curve midtone slope must be > linear 32 ($midSlope)", midSlope > 32)
+        val toeOut = filmicLut[24].toInt() and 0xFF
+        val shoulderOut = filmicLut[244].toInt() and 0xFF
+        assertTrue("Filmic toe stays dark & clean ($toeOut)", toeOut in 14..24)
+        assertTrue("Filmic shoulder rolls off below hard clip ($shoulderOut)", shoulderOut < 252)
+
+        // 3. Neutral-Weighted AWB ignores dominant saturated foliage and corrects gray cast
+        val totalPx = 100
+        val foliageWarmScene = IntArray(totalPx) { idx ->
+            if (idx < 75) {
+                (0xFF shl 24) or (30 shl 16) or (185 shl 8) or 35 // bright saturated green foliage
+            } else {
+                (0xFF shl 24) or (160 shl 16) or (128 shl 8) or 100 // warm-tinted gray road/wall
+            }
+        }
+        val (wbShiftR, wbShiftB) = ColorMath.computeNeutralWeightedWbShifts(foliageWarmScene)
+        assertTrue("Expected R shift < 0.88 from neutral gray (got $wbShiftR)", wbShiftR < 0.88f)
+        assertTrue("Expected B shift > 1.18 from neutral gray (got $wbShiftB)", wbShiftB > 1.18f)
+
+        // 4. 5th-percentile Dehazing ignores 1% black letterbox border pixels
+        val lumaBytes = ByteArray(1000) { idx ->
+            if (idx < 10) 0.toByte() else 42.toByte()
+        }
+        val floorLuma = ColorMath.computePercentileLumaFloor(lumaBytes, percentile = 0.05f)
+        assertTrue("5th-percentile floor must ignore 1% black border ($floorLuma)", floorLuma >= 40f)
+
+        val hazyAnalysis = VideoQualityAnalysis(
+            avgBrightness = 124f,
+            darkAreaRatio = 0.04f,
+            overexposedAreaRatio = 0.02f,
+            contrastStdDev = 36f,
+            dynamicRange = 130f,
+            noiseLevel = 4.0f,
+            blurVariance = 210f,
+            saturationMean = 70f,
+            whiteBalanceShiftR = wbShiftR,
+            whiteBalanceShiftB = wbShiftB,
+            compressionArtifactScore = 1.05f,
+            edgeDensity = 0.16f,
+            conditionTags = listOf("Balanced Source"),
+            darkFloorLuma = floorLuma
+        )
+        val adjHazy = SmartAutoAdjustmentEngine().computeAdaptiveAdjustments(twoK, hazyAnalysis)
+        assertTrue("dehazeBlackLift must be > 0 and capped <= 6.0 (${adjHazy.dehazeBlackLift})", adjHazy.dehazeBlackLift in 0.5f..6.0f)
     }
 }
