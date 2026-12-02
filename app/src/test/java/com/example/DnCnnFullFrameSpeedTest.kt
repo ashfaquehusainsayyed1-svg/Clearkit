@@ -275,4 +275,33 @@ class DnCnnFullFrameSpeedTest {
             exec.shutdownNow()
         }
     }
+
+    @Test
+    fun `DnCnnResidualMath GPU bilinear residual sampler and grain blend match expected bounds`() {
+        val grid = FloatArray(256 * 256) { idx ->
+            val x = idx % 256
+            val y = idx / 256
+            (x + y) / 510f
+        }
+        val mid = DnCnnResidualMath.bilinearSampleNormalized(
+            grid256 = grid,
+            xPixel = 960,
+            yPixel = 540,
+            frameWidth = 1920,
+            frameHeight = 1080
+        )
+        assertTrue("Center normalized sample should be near 0.5 (got $mid)", mid in 0.49f..0.51f)
+        val topLeft = DnCnnResidualMath.bilinearSampleNormalized(
+            grid256 = grid,
+            xPixel = 0,
+            yPixel = 0,
+            frameWidth = 1920,
+            frameHeight = 1080
+        )
+        assertEquals(0f, topLeft, 0.005f)
+        val grainLow = DnCnnResidualMath.computeGrainSigmaBlend(0.10f)
+        val grainHigh = DnCnnResidualMath.computeGrainSigmaBlend(0.95f)
+        assertEquals(0.04f, grainLow, 0.001f)
+        assertEquals(0.24f, grainHigh, 0.001f)
+    }
 }

@@ -4,12 +4,15 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
+import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES31
+import android.view.Surface
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -20,11 +23,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 class GlesGpuImageProcessor {
 
     private var eglDisplay: EGLDisplay? = null
+    private var eglConfig: EGLConfig? = null
     private var eglContext: EGLContext? = null
     private var eglSurface: EGLSurface? = null
+    private var encoderEglSurface: EGLSurface? = null
     private var computeProgram: Int = 0
+    private var blitProgram: Int = 0
+    private var blitVaoId: Int = 0
+    private var uBlitTexLoc: Int = -1
     private var texIn: Int = 0
     private var texOut: Int = 0
+    private var texDnCnnRes: Int = 0
     private var allocatedTexW: Int = 0
     private var allocatedTexH: Int = 0
     private var uWidthLoc: Int = -1
@@ -44,6 +53,9 @@ class GlesGpuImageProcessor {
     private var uBlacksCrushLoc: Int = -1
     private var uGammaLoc: Int = -1
     private var uBrillianceLoc: Int = -1
+    private var uDnCnnResLoc: Int = -1
+    private var uApplyDnCnnLoc: Int = -1
+    private var uDnCnnGrainBlendLoc: Int = -1
 
     @Volatile
     var lastBenchmarkMs: Long? = null
@@ -65,6 +77,7 @@ class GlesGpuImageProcessor {
     private var fboIds = IntArray(1)
 
     val isAvailable: Boolean get() = initialized && !probeFailed.get()
+    val hasAttachedEncoderSurface: Boolean get() = encoderEglSurface != null && encoderEglSurface != EGL14.EGL_NO_SURFACE
 
     @Synchronized
     fun ensureInitialized(logger: EngineDiagnosticsLogger? = null): Boolean {
@@ -84,9 +97,19 @@ class GlesGpuImageProcessor {
             }
             eglDisplay = display
 
-            val configAttribs = intArrayOf(
+            val configAttribsRecordable = intArrayOf(
                 EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT_KHR
-                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                0x3142, 1, // EGL_RECORDABLE_ANDROID
+                EGL14.EGL_NONE
+            )
+            val configAttribsFallback = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT_KHR
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
                 EGL14.EGL_RED_SIZE, 8,
                 EGL14.EGL_GREEN_SIZE, 8,
                 EGL14.EGL_BLUE_SIZE, 8,
@@ -95,7 +118,8 @@ class GlesGpuImageProcessor {
             )
             val configs = arrayOfNulls<EGLConfig>(1)
             val numConfigs = IntArray(1)
-            if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) || numConfigs[0] <= 0) {
+            val chosenOk = EGL14.eglChooseConfig(display, configAttribsRecordable, 0, configs, 0, 1, numConfigs, 0) && numConfigs[0] > 0
+            if (!chosenOk && (!EGL14.eglChooseConfig(display, configAttribsFallback, 0, configs, 0, 1, numConfigs, 0) || numConfigs[0] <= 0)) {
                 release()
                 probeFailed.set(true)
                 return false
@@ -105,6 +129,7 @@ class GlesGpuImageProcessor {
                 probeFailed.set(true)
                 return false
             }
+            eglConfig = config
 
             val contextAttribs = intArrayOf(
                 EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,
@@ -161,11 +186,29 @@ class GlesGpuImageProcessor {
             uBlacksCrushLoc = GLES31.glGetUniformLocation(prog, "uBlacksCrush")
             uGammaLoc = GLES31.glGetUniformLocation(prog, "uGamma")
             uBrillianceLoc = GLES31.glGetUniformLocation(prog, "uBrilliance")
+            uDnCnnResLoc = GLES31.glGetUniformLocation(prog, "uDnCnnRes")
+            uApplyDnCnnLoc = GLES31.glGetUniformLocation(prog, "uApplyDnCnn")
+            uDnCnnGrainBlendLoc = GLES31.glGetUniformLocation(prog, "uDnCnnGrainBlend")
 
-            val textures = IntArray(2)
-            GLES31.glGenTextures(2, textures, 0)
+            blitProgram = createBlitProgram(BLIT_VERTEX_SHADER_SOURCE, BLIT_FRAGMENT_SHADER_SOURCE)
+            if (blitProgram != 0) {
+                uBlitTexLoc = GLES31.glGetUniformLocation(blitProgram, "uTexture")
+                val vaos = IntArray(1)
+                GLES31.glGenVertexArrays(1, vaos, 0)
+                blitVaoId = vaos[0]
+            }
+
+            val textures = IntArray(3)
+            GLES31.glGenTextures(3, textures, 0)
             texIn = textures[0]
             texOut = textures[1]
+            texDnCnnRes = textures[2]
+            GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texDnCnnRes)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MIN_FILTER, GLES31.GL_NEAREST)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MAG_FILTER, GLES31.GL_NEAREST)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_S, GLES31.GL_CLAMP_TO_EDGE)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_T, GLES31.GL_CLAMP_TO_EDGE)
+            GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_R32F, 256, 256)
             GLES31.glGenFramebuffers(1, fboIds, 0)
             allocatedTexW = 0
             allocatedTexH = 0
@@ -180,6 +223,62 @@ class GlesGpuImageProcessor {
             release()
             probeFailed.set(true)
             false
+        }
+    }
+
+    @Synchronized
+    fun attachEncoderSurface(surface: Surface): Boolean {
+        detachEncoderSurface()
+        if (!ensureInitialized()) return false
+        val disp = eglDisplay ?: return false
+        val cfg = eglConfig ?: return false
+        if (blitProgram == 0 || blitVaoId == 0) return false
+        return try {
+            val winAttribs = intArrayOf(EGL14.EGL_NONE)
+            val winSurf = EGL14.eglCreateWindowSurface(disp, cfg, surface, winAttribs, 0)
+            if (winSurf == null || winSurf == EGL14.EGL_NO_SURFACE) {
+                false
+            } else {
+                encoderEglSurface = winSurf
+                true
+            }
+        } catch (_: Throwable) {
+            encoderEglSurface = null
+            false
+        }
+    }
+
+    @Synchronized
+    fun detachEncoderSurface() {
+        val disp = eglDisplay
+        val winSurf = encoderEglSurface
+        encoderEglSurface = null
+        if (disp != null && disp != EGL14.EGL_NO_DISPLAY) {
+            runCatching {
+                EGL14.eglMakeCurrent(disp, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (winSurf != null && winSurf != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(disp, winSurf)
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun reRenderLastOutputToEncoderSurface(width: Int, height: Int, ptsNs: Long): Boolean {
+        if (!initialized || probeFailed.get() || texOut == 0 || blitProgram == 0) return false
+        val disp = eglDisplay ?: return false
+        val ctx = eglContext ?: return false
+        val winSurf = encoderEglSurface ?: return false
+        if (winSurf == EGL14.EGL_NO_SURFACE) return false
+        return try {
+            if (!EGL14.eglMakeCurrent(disp, winSurf, winSurf, ctx)) return false
+            drawTextureToCurrentWindowSurface(disp, winSurf, width, height, ptsNs)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching {
+                EGL14.eglMakeCurrent(disp, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            }
         }
     }
 
@@ -299,15 +398,28 @@ class GlesGpuImageProcessor {
         whitesGain: Float = 0f,
         blacksCrush: Float = 0f,
         gamma: Float = 1f,
-        brilliance: Float = 0f
+        brilliance: Float = 0f,
+        dncnnResFloatBuf: FloatBuffer? = null,
+        dncnnGrainBlend: Float = 0f,
+        renderToEncoderSurface: Boolean = false,
+        encoderPtsNs: Long = -1L
     ): Boolean {
         if (!initialized || probeFailed.get()) return false
         val w = rgba.cols()
         val h = rgba.rows()
         if (w < 16 || h < 16) return false
+        val disp = eglDisplay ?: return false
+        val ctx = eglContext ?: return false
+        val pbufSurf = eglSurface ?: return false
+        val winSurf = encoderEglSurface
+        val useDirectSurface = renderToEncoderSurface &&
+            winSurf != null &&
+            winSurf != EGL14.EGL_NO_SURFACE &&
+            blitProgram != 0 &&
+            blitVaoId != 0
 
         return try {
-            if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            if (!EGL14.eglMakeCurrent(disp, pbufSurf, pbufSurf, ctx)) {
                 return false
             }
 
@@ -317,16 +429,22 @@ class GlesGpuImageProcessor {
                     inPixelBuf = it
                     inBufMatWrap?.release(); inBufMatWrap = null
                 }
-            val outBuf = outPixelBuf?.takeIf { it.capacity() >= neededBytes }
-                ?: ByteBuffer.allocateDirect(neededBytes).order(ByteOrder.nativeOrder()).also {
-                    outPixelBuf = it
-                    outBufMatWrap?.release(); outBufMatWrap = null
-                }
-            if (bufWrapW != w || bufWrapH != h || inBufMatWrap == null || outBufMatWrap == null) {
+            val outBuf = if (!useDirectSurface) {
+                outPixelBuf?.takeIf { it.capacity() >= neededBytes }
+                    ?: ByteBuffer.allocateDirect(neededBytes).order(ByteOrder.nativeOrder()).also {
+                        outPixelBuf = it
+                        outBufMatWrap?.release(); outBufMatWrap = null
+                    }
+            } else {
+                null
+            }
+            if (bufWrapW != w || bufWrapH != h || inBufMatWrap == null || (!useDirectSurface && outBufMatWrap == null)) {
                 inBufMatWrap?.release()
-                outBufMatWrap?.release()
                 inBufMatWrap = Mat(h, w, org.opencv.core.CvType.CV_8UC4, inBuf)
-                outBufMatWrap = Mat(h, w, org.opencv.core.CvType.CV_8UC4, outBuf)
+                if (!useDirectSurface && outBuf != null) {
+                    outBufMatWrap?.release()
+                    outBufMatWrap = Mat(h, w, org.opencv.core.CvType.CV_8UC4, outBuf)
+                }
                 bufWrapW = w
                 bufWrapH = h
             }
@@ -348,11 +466,15 @@ class GlesGpuImageProcessor {
                 GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texIn)
                 GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MIN_FILTER, GLES31.GL_NEAREST)
                 GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MAG_FILTER, GLES31.GL_NEAREST)
+                GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_S, GLES31.GL_CLAMP_TO_EDGE)
+                GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_T, GLES31.GL_CLAMP_TO_EDGE)
                 GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_RGBA8, w, h)
 
                 GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texOut)
                 GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MIN_FILTER, GLES31.GL_NEAREST)
                 GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MAG_FILTER, GLES31.GL_NEAREST)
+                GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_S, GLES31.GL_CLAMP_TO_EDGE)
+                GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_T, GLES31.GL_CLAMP_TO_EDGE)
                 GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_RGBA8, w, h)
 
                 GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, fboIds[0])
@@ -363,11 +485,24 @@ class GlesGpuImageProcessor {
                 allocatedTexH = h
             }
 
+            GLES31.glActiveTexture(GLES31.GL_TEXTURE0)
             GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texIn)
             GLES31.glTexSubImage2D(
                 GLES31.GL_TEXTURE_2D, 0, 0, 0, w, h,
                 GLES31.GL_RGBA, GLES31.GL_UNSIGNED_BYTE, inBuf
             )
+
+            val applyDnCnn = dncnnResFloatBuf != null && texDnCnnRes != 0
+            if (applyDnCnn && dncnnResFloatBuf != null) {
+                dncnnResFloatBuf.rewind()
+                GLES31.glActiveTexture(GLES31.GL_TEXTURE2)
+                GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texDnCnnRes)
+                GLES31.glPixelStorei(GLES31.GL_UNPACK_ALIGNMENT, 4)
+                GLES31.glTexSubImage2D(
+                    GLES31.GL_TEXTURE_2D, 0, 0, 0, 256, 256,
+                    GLES31.GL_RED, GLES31.GL_FLOAT, dncnnResFloatBuf
+                )
+            }
 
             GLES31.glUseProgram(computeProgram)
             GLES31.glUniform1i(uWidthLoc, w)
@@ -387,6 +522,9 @@ class GlesGpuImageProcessor {
             if (uBlacksCrushLoc >= 0) GLES31.glUniform1f(uBlacksCrushLoc, blacksCrush.coerceIn(0f, 0.15f))
             if (uGammaLoc >= 0) GLES31.glUniform1f(uGammaLoc, gamma.coerceIn(0.80f, 1.25f))
             if (uBrillianceLoc >= 0) GLES31.glUniform1f(uBrillianceLoc, brilliance.coerceIn(0f, 0.30f))
+            if (uDnCnnResLoc >= 0) GLES31.glUniform1i(uDnCnnResLoc, 2)
+            if (uApplyDnCnnLoc >= 0) GLES31.glUniform1i(uApplyDnCnnLoc, if (applyDnCnn) 1 else 0)
+            if (uDnCnnGrainBlendLoc >= 0) GLES31.glUniform1f(uDnCnnGrainBlendLoc, dncnnGrainBlend.coerceIn(0f, 0.24f))
 
             GLES31.glBindImageTexture(0, texIn, 0, false, 0, GLES31.GL_READ_ONLY, GLES31.GL_RGBA8)
             GLES31.glBindImageTexture(1, texOut, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES31.GL_RGBA8)
@@ -394,29 +532,84 @@ class GlesGpuImageProcessor {
             val groupsX = (w + 15) / 16
             val groupsY = (h + 15) / 16
             GLES31.glDispatchCompute(groupsX, groupsY, 1)
-            GLES31.glMemoryBarrier(GLES31.GL_FRAMEBUFFER_BARRIER_BIT or GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT)
 
-            GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, fboIds[0])
-            outBuf.position(0)
-            outBuf.limit(neededBytes)
-            GLES31.glReadPixels(0, 0, w, h, GLES31.GL_RGBA, GLES31.GL_UNSIGNED_BYTE, outBuf)
-            GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, 0)
-
-            outBufMatWrap!!.copyTo(rgba)
-
-            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            true
-        } catch (_: Throwable) {
-            try {
-                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            } catch (_: Throwable) {
+            if (useDirectSurface && winSurf != null) {
+                GLES31.glMemoryBarrier(GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT)
+                if (!EGL14.eglMakeCurrent(disp, winSurf, winSurf, ctx)) {
+                    return false
+                }
+                drawTextureToCurrentWindowSurface(disp, winSurf, w, h, encoderPtsNs)
+            } else {
+                GLES31.glMemoryBarrier(GLES31.GL_FRAMEBUFFER_BARRIER_BIT or GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT)
+                GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, fboIds[0])
+                outBuf!!.position(0)
+                outBuf.limit(neededBytes)
+                GLES31.glReadPixels(0, 0, w, h, GLES31.GL_RGBA, GLES31.GL_UNSIGNED_BYTE, outBuf)
+                GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, 0)
+                outBufMatWrap!!.copyTo(rgba)
+                true
             }
+        } catch (_: Throwable) {
             false
+        } finally {
+            runCatching {
+                EGL14.eglMakeCurrent(disp, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            }
         }
     }
 
-    private fun createComputeProgram(source: String): Int {
-        val shader = GLES31.glCreateShader(GLES31.GL_COMPUTE_SHADER)
+    private fun drawTextureToCurrentWindowSurface(
+        disp: EGLDisplay,
+        winSurf: EGLSurface,
+        w: Int,
+        h: Int,
+        ptsNs: Long
+    ): Boolean {
+        GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, 0)
+        GLES31.glViewport(0, 0, w, h)
+        GLES31.glUseProgram(blitProgram)
+        GLES31.glActiveTexture(GLES31.GL_TEXTURE0)
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texOut)
+        if (uBlitTexLoc >= 0) GLES31.glUniform1i(uBlitTexLoc, 0)
+        GLES31.glBindVertexArray(blitVaoId)
+        GLES31.glDrawArrays(GLES31.GL_TRIANGLE_STRIP, 0, 4)
+        GLES31.glBindVertexArray(0)
+        if (ptsNs >= 0L) {
+            EGLExt.eglPresentationTimeANDROID(disp, winSurf, ptsNs)
+        }
+        return EGL14.eglSwapBuffers(disp, winSurf)
+    }
+
+    private fun createBlitProgram(vertexSource: String, fragmentSource: String): Int {
+        val vs = compileShader(GLES31.GL_VERTEX_SHADER, vertexSource)
+        if (vs == 0) return 0
+        val fs = compileShader(GLES31.GL_FRAGMENT_SHADER, fragmentSource)
+        if (fs == 0) {
+            GLES31.glDeleteShader(vs)
+            return 0
+        }
+        val prog = GLES31.glCreateProgram()
+        if (prog == 0) {
+            GLES31.glDeleteShader(vs)
+            GLES31.glDeleteShader(fs)
+            return 0
+        }
+        GLES31.glAttachShader(prog, vs)
+        GLES31.glAttachShader(prog, fs)
+        GLES31.glLinkProgram(prog)
+        GLES31.glDeleteShader(vs)
+        GLES31.glDeleteShader(fs)
+        val linked = IntArray(1)
+        GLES31.glGetProgramiv(prog, GLES31.GL_LINK_STATUS, linked, 0)
+        if (linked[0] == 0) {
+            GLES31.glDeleteProgram(prog)
+            return 0
+        }
+        return prog
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES31.glCreateShader(type)
         if (shader == 0) return 0
         GLES31.glShaderSource(shader, source)
         GLES31.glCompileShader(shader)
@@ -426,6 +619,12 @@ class GlesGpuImageProcessor {
             GLES31.glDeleteShader(shader)
             return 0
         }
+        return shader
+    }
+
+    private fun createComputeProgram(source: String): Int {
+        val shader = compileShader(GLES31.GL_COMPUTE_SHADER, source)
+        if (shader == 0) return 0
         val program = GLES31.glCreateProgram()
         if (program == 0) {
             GLES31.glDeleteShader(shader)
@@ -458,13 +657,19 @@ class GlesGpuImageProcessor {
             if (disp != null && disp != EGL14.EGL_NO_DISPLAY) {
                 val ctx = eglContext
                 val surf = eglSurface
+                val winSurf = encoderEglSurface
                 if (ctx != null && ctx != EGL14.EGL_NO_CONTEXT && surf != null && surf != EGL14.EGL_NO_SURFACE) {
                     EGL14.eglMakeCurrent(disp, surf, surf, ctx)
                     if (computeProgram != 0) GLES31.glDeleteProgram(computeProgram)
-                    if (texIn != 0 || texOut != 0) GLES31.glDeleteTextures(2, intArrayOf(texIn, texOut), 0)
+                    if (blitProgram != 0) GLES31.glDeleteProgram(blitProgram)
+                    if (blitVaoId != 0) GLES31.glDeleteVertexArrays(1, intArrayOf(blitVaoId), 0)
+                    if (texIn != 0 || texOut != 0 || texDnCnnRes != 0) {
+                        GLES31.glDeleteTextures(3, intArrayOf(texIn, texOut, texDnCnnRes), 0)
+                    }
                     if (fboIds[0] != 0) GLES31.glDeleteFramebuffers(1, fboIds, 0)
                 }
                 EGL14.eglMakeCurrent(disp, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (winSurf != null && winSurf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(disp, winSurf)
                 if (surf != null && surf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(disp, surf)
                 if (ctx != null && ctx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(disp, ctx)
                 EGL14.eglTerminate(disp)
@@ -472,11 +677,17 @@ class GlesGpuImageProcessor {
         } catch (_: Throwable) {
         } finally {
             eglDisplay = null
+            eglConfig = null
             eglContext = null
             eglSurface = null
+            encoderEglSurface = null
             computeProgram = 0
+            blitProgram = 0
+            blitVaoId = 0
+            uBlitTexLoc = -1
             texIn = 0
             texOut = 0
+            texDnCnnRes = 0
             allocatedTexW = 0
             allocatedTexH = 0
             fboIds[0] = 0
@@ -485,11 +696,46 @@ class GlesGpuImageProcessor {
     }
 
     companion object {
+        private const val BLIT_VERTEX_SHADER_SOURCE = """
+            #version 300 es
+            out vec2 vTexCoord;
+            void main() {
+                vec2 positions[4] = vec2[4](
+                    vec2(-1.0,  1.0),
+                    vec2( 1.0,  1.0),
+                    vec2(-1.0, -1.0),
+                    vec2( 1.0, -1.0)
+                );
+                vec2 uvs[4] = vec2[4](
+                    vec2(0.0, 0.0),
+                    vec2(1.0, 0.0),
+                    vec2(0.0, 1.0),
+                    vec2(1.0, 1.0)
+                );
+                gl_Position = vec4(positions[gl_VertexID], 0.0, 1.0);
+                vTexCoord = uvs[gl_VertexID];
+            }
+        """
+
+        private const val BLIT_FRAGMENT_SHADER_SOURCE = """
+            #version 300 es
+            precision mediump float;
+            in vec2 vTexCoord;
+            uniform sampler2D uTexture;
+            out vec4 fragColor;
+            void main() {
+                fragColor = texture(uTexture, vTexCoord);
+            }
+        """
+
         private const val COMPUTE_SHADER_SOURCE = """
             #version 310 es
             layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
             layout(rgba8, binding = 0) uniform readonly highp image2D uInput;
             layout(rgba8, binding = 1) uniform writeonly highp image2D uOutput;
+            uniform highp sampler2D uDnCnnRes;
+            uniform int uApplyDnCnn;
+            uniform float uDnCnnGrainBlend;
             uniform int uWidth;
             uniform int uHeight;
             uniform float uSharpness;
@@ -514,6 +760,35 @@ class GlesGpuImageProcessor {
                 return dot(c, vec3(0.299, 0.587, 0.114));
             }
 
+            float sampleDnCnnResBilinear(ivec2 gCoord) {
+                float u = ((float(gCoord.x) + 0.5) / float(max(uWidth, 1))) * 256.0 - 0.5;
+                float v = ((float(gCoord.y) + 0.5) / float(max(uHeight, 1))) * 256.0 - 0.5;
+                float fx = clamp(u, 0.0, 255.0);
+                float fy = clamp(v, 0.0, 255.0);
+                int x0 = int(floor(fx));
+                int y0 = int(floor(fy));
+                int x1 = min(x0 + 1, 255);
+                int y1 = min(y0 + 1, 255);
+                float wx = fx - float(x0);
+                float wy = fy - float(y0);
+                float r00 = texelFetch(uDnCnnRes, ivec2(x0, y0), 0).r;
+                float r10 = texelFetch(uDnCnnRes, ivec2(x1, y0), 0).r;
+                float r01 = texelFetch(uDnCnnRes, ivec2(x0, y1), 0).r;
+                float r11 = texelFetch(uDnCnnRes, ivec2(x1, y1), 0).r;
+                return mix(mix(r00, r10, wx), mix(r01, r11, wx), wy);
+            }
+
+            vec3 loadInputTexel(ivec2 gCoord) {
+                vec3 c = imageLoad(uInput, gCoord).rgb;
+                if (uApplyDnCnn != 0) {
+                    float l = lumaRec601(c);
+                    float res = sampleDnCnnResBilinear(gCoord);
+                    float lNew = clamp(l + res, 0.0, 1.0);
+                    c = (l > 0.0001) ? clamp(c * (lNew / l), 0.0, 1.0) : vec3(lNew);
+                }
+                return c;
+            }
+
             void main() {
                 ivec2 maxCoord = ivec2(max(uWidth - 1, 0), max(uHeight - 1, 0));
                 ivec2 baseOrigin = ivec2(gl_WorkGroupID.xy) * 16 - ivec2(1, 1);
@@ -523,14 +798,14 @@ class GlesGpuImageProcessor {
                 int tx0 = int(tid % 18u);
                 int ty0 = int(tid / 18u);
                 ivec2 gCoord0 = clamp(baseOrigin + ivec2(tx0, ty0), ivec2(0), maxCoord);
-                sTile[ty0][tx0] = imageLoad(uInput, gCoord0).rgb;
+                sTile[ty0][tx0] = loadInputTexel(gCoord0);
 
                 if (tid < 68u) {
                     uint idx1 = tid + 256u;
                     int tx1 = int(idx1 % 18u);
                     int ty1 = int(idx1 / 18u);
                     ivec2 gCoord1 = clamp(baseOrigin + ivec2(tx1, ty1), ivec2(0), maxCoord);
-                    sTile[ty1][tx1] = imageLoad(uInput, gCoord1).rgb;
+                    sTile[ty1][tx1] = loadInputTexel(gCoord1);
                 }
 
                 memoryBarrierShared();
@@ -561,6 +836,15 @@ class GlesGpuImageProcessor {
                 float lBL = lumaRec601(bl);
                 float lB  = lumaRec601(bc);
                 float lBR = lumaRec601(br);
+
+                if (uApplyDnCnn != 0) {
+                    float blur3x3 = (4.0 * lC + 2.0 * (lT + lB + lL + lR) + (lTL + lTR + lBL + lBR)) * 0.0625;
+                    if (abs(lC - blur3x3) <= (9.0 / 255.0)) {
+                        float lDen = mix(lC, blur3x3, uDnCnnGrainBlend);
+                        mc = (lC > 0.0001) ? clamp(mc * (lDen / lC), 0.0, 1.0) : vec3(lDen);
+                        lC = lDen;
+                    }
+                }
 
                 float lMinCross = min(lC, min(min(lT, lB), min(lL, lR)));
                 float lMaxCross = max(lC, max(max(lT, lB), max(lL, lR)));

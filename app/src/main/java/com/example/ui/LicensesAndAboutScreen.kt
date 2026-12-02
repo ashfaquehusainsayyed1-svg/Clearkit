@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,6 +88,9 @@ import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.SubtleSteel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private data class AiModelCredit(
     val name: String,
@@ -110,9 +114,21 @@ private enum class NoticeDocument(val label: String, val assetPath: String) {
     NOTICES("NOTICES.txt", "licenses/NOTICES.txt"),
     FULL_LICENSES("THIRD_PARTY_LICENSES.txt", "licenses/THIRD_PARTY_LICENSES.txt"),
     REAL_ESRGAN("LICENSE-REALESRGAN", "licenses/LICENSE-REALESRGAN.txt"),
-    DNCNN("LICENSE-DNCNN", "licenses/LICENSE-DNCNN.txt"),
-    YUNET("LICENSE-YUNET", "licenses/LICENSE-YUNET.txt")
+    DNCNN("LICENSE-DNCNN", "licenses/LICENSE-DNCNN.txt")
 }
+
+@Serializable
+private data class LicensesTabBackEntry(
+    val tab: Int,
+    val docName: String
+)
+
+private val LicensesTabHistorySaver: Saver<List<LicensesTabBackEntry>, String> = Saver(
+    save = { history -> runCatching { Json.encodeToString(history) }.getOrDefault("[]") },
+    restore = { encoded ->
+        runCatching { Json.decodeFromString<List<LicensesTabBackEntry>>(encoded) }.getOrDefault(emptyList())
+    }
+)
 
 private val aiModelCredits = listOf(
     AiModelCredit(
@@ -132,15 +148,6 @@ private val aiModelCredits = listOf(
         repository = "https://github.com/cszn/KAIR",
         notes = "Denoising model exported locally from cszn/KAIR dncnn_25.pth.",
         licenseAssetPath = "licenses/LICENSE-DNCNN.txt"
-    ),
-    AiModelCredit(
-        name = "YuNet Face Detection",
-        variant = "face_detection_yunet_2023mar",
-        authors = "Copyright (c) 2020-2026 Shiqi Yu, Wei Wu, Hanyang Peng",
-        license = "MIT License (Model) / BSD 3-Clause (Training) / Apache-2.0 (opencv_zoo)",
-        repository = "https://github.com/opencv/opencv_zoo",
-        notes = "Face region detection; upstream training repository: ShiqiYu/libfacedetection.train.",
-        licenseAssetPath = "licenses/LICENSE-YUNET.txt"
     )
 )
 
@@ -214,11 +221,25 @@ private val engineAndLibraryCredits = listOf(
 fun LicensesAndAboutScreen(
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
-
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedDoc by rememberSaveable { mutableStateOf(NoticeDocument.NOTICES) }
+    var innerBackStack by rememberSaveable(stateSaver = LicensesTabHistorySaver) {
+        mutableStateOf<List<LicensesTabBackEntry>>(emptyList())
+    }
+
+    val handleBack: () -> Unit = {
+        if (innerBackStack.isNotEmpty()) {
+            val previous = innerBackStack.last()
+            innerBackStack = innerBackStack.dropLast(1)
+            selectedTab = previous.tab
+            selectedDoc = NoticeDocument.entries.firstOrNull { it.name == previous.docName } ?: NoticeDocument.NOTICES
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler(onBack = handleBack)
 
     val tabs = listOf(
         stringResource(R.string.tab_about),
@@ -258,7 +279,7 @@ fun LicensesAndAboutScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = handleBack,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("licenses_back_button")
@@ -305,7 +326,10 @@ fun LicensesAndAboutScreen(
                     tabs.forEachIndexed { index, title ->
                         Tab(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            onClick = {
+                                innerBackStack = emptyList()
+                                selectedTab = index
+                            },
                             modifier = Modifier.testTag("license_tab_$index"),
                             text = {
                                 Text(
@@ -323,12 +347,14 @@ fun LicensesAndAboutScreen(
                 when (selectedTab) {
                     0 -> AboutSectionContent(
                         onOpenFullNotices = {
+                            innerBackStack = innerBackStack + LicensesTabBackEntry(selectedTab, selectedDoc.name)
                             selectedDoc = NoticeDocument.NOTICES
                             selectedTab = 3
                         }
                     )
                     1 -> AiModelCreditsContent(
                         onOpenModelLicense = { doc ->
+                            innerBackStack = innerBackStack + LicensesTabBackEntry(selectedTab, selectedDoc.name)
                             selectedDoc = doc
                             selectedTab = 3
                         }
@@ -429,15 +455,16 @@ private fun AiModelCreditsContent(
     onOpenModelLicense: (NoticeDocument) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("ai_models_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(aiModelCredits) { credit ->
             val doc = when (credit.licenseAssetPath) {
                 NoticeDocument.REAL_ESRGAN.assetPath -> NoticeDocument.REAL_ESRGAN
-                NoticeDocument.DNCNN.assetPath -> NoticeDocument.DNCNN
-                else -> NoticeDocument.YUNET
+                else -> NoticeDocument.DNCNN
             }
             Card(
                 colors = CardDefaults.cardColors(containerColor = StudioSlate),
@@ -514,6 +541,7 @@ private fun AiModelCreditsContent(
                             .clip(RoundedCornerShape(10.dp))
                             .minimumInteractiveComponentSize()
                             .clickable { onOpenModelLicense(doc) }
+                            .testTag("model_license_button_${doc.name.lowercase()}")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -622,7 +650,11 @@ private fun FullNoticeDocumentViewer(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("full_notice_viewer")
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -39,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +62,7 @@ import com.example.model.EnhancementMode
 import com.example.service.EnhancementSessionCoordinator
 import com.example.ui.VideoEnhancerScreen
 import com.example.ui.components.ClearKitSplashScreen
+import com.example.ui.rememberAppNavigation
 import com.example.ui.theme.CyanMaster
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.StatusWarning
@@ -114,6 +118,8 @@ class MainActivity : ComponentActivity() {
     private fun ClearKitRootContent() {
         com.example.ui.theme.LuminaSRTheme {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val navigation = rememberAppNavigation()
+            var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
             LaunchedEffect(showSplashScreen) {
                 if (showSplashScreen) {
@@ -124,6 +130,8 @@ class MainActivity : ComponentActivity() {
 
             VideoEnhancerScreen(
                 uiState = uiState,
+                navigation = navigation,
+                onRequestExit = { showExitConfirmDialog = true },
                 onVideoSelected = viewModel::onVideoSelected,
                 onStartWithAd = ::startWithAd,
                 onCancelEnhancement = viewModel::onCancelEnhancement,
@@ -133,7 +141,14 @@ class MainActivity : ComponentActivity() {
 
             ClearKitSplashScreen(visible = showSplashScreen)
 
+            BackHandler(enabled = showSplashScreen) {
+                // Absorb accidental Back presses during the 1s cold-start splash animation.
+            }
+
             if (showInternetRequiredDialog) {
+                BackHandler(enabled = true) {
+                    showInternetRequiredDialog = false
+                }
                 InternetRequiredDialog(
                     onTurnOnInternet = {
                         showInternetRequiredDialog = false
@@ -145,8 +160,30 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            if (showAdPrepareNotice || isAdTransitionPending) {
+                BackHandler(enabled = true) {
+                    // Prevent exiting mid-ad-launch transition.
+                }
+            }
+
             if (showAdPrepareNotice) {
                 AdPrepareNoticeDialog()
+            }
+
+            if (showExitConfirmDialog) {
+                BackHandler(enabled = true) {
+                    showExitConfirmDialog = false
+                }
+                ExitConfirmationDialog(
+                    isProcessing = uiState.isProcessing,
+                    onConfirmExit = {
+                        showExitConfirmDialog = false
+                        finish()
+                    },
+                    onDismiss = {
+                        showExitConfirmDialog = false
+                    }
+                )
             }
         }
     }
@@ -402,4 +439,71 @@ private fun AdPrepareNoticeDialog() {
             }
         }
     }
+}
+
+@Composable
+private fun ExitConfirmationDialog(
+    isProcessing: Boolean,
+    onConfirmExit: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioSlate,
+        modifier = Modifier.testTag("exit_confirmation_dialog"),
+        icon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                contentDescription = stringResource(R.string.exit_confirm_title),
+                tint = CyanMaster,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.exit_confirm_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(
+                    if (isProcessing) {
+                        R.string.exit_confirm_processing_message
+                    } else {
+                        R.string.exit_confirm_message
+                    }
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MutedSteel
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmExit,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyanMaster,
+                    contentColor = StudioObsidian
+                ),
+                modifier = Modifier.testTag("confirm_exit_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.action_exit),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_exit_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.action_stay),
+                    color = MutedSteel
+                )
+            }
+        }
+    )
 }

@@ -11,6 +11,7 @@ import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.ArrayDeque
 
 enum class YuvFastLayout {
@@ -137,11 +138,111 @@ object FastYuvCopyMath {
             }
         }
     }
+
+    fun copySemiPlanarUvPlaneToDirectBuffer(
+        interleavedBuf: ByteBuffer,
+        cropLeftHalf: Int,
+        cropTopHalf: Int,
+        uvWidth: Int,
+        uvHeight: Int,
+        rowStride: Int,
+        dstBuf: ByteBuffer,
+        dstOffset: Int,
+        scratchRowBuf: ByteArray? = null
+    ) {
+        val src = interleavedBuf.duplicate()
+        val rowBytes = uvWidth * 2
+        if (rowStride == rowBytes && cropLeftHalf == 0 && cropTopHalf == 0) {
+            src.position(0)
+            val needed = rowBytes * uvHeight
+            val avail = src.remaining().coerceAtMost(needed)
+            src.limit(avail)
+            dstBuf.position(dstOffset)
+            dstBuf.put(src)
+            return
+        }
+        val limit = src.limit()
+        val rowTmp = if (scratchRowBuf != null && scratchRowBuf.size >= rowBytes) scratchRowBuf else ByteArray(rowBytes)
+        var outPos = dstOffset
+        for (r in 0 until uvHeight) {
+            val srcPos = (cropTopHalf + r) * rowStride + cropLeftHalf * 2
+            val avail = (limit - srcPos).coerceAtLeast(0).coerceAtMost(rowBytes)
+            if (avail > 0) {
+                src.position(srcPos)
+                src.get(rowTmp, 0, avail)
+                dstBuf.position(outPos)
+                dstBuf.put(rowTmp, 0, avail)
+            }
+            outPos += rowBytes
+        }
+    }
+
+    fun copyPlanarOrStridedPlaneToDirectBuffer(
+        bufSource: ByteBuffer,
+        rowStride: Int,
+        pixelStride: Int,
+        cropLeft: Int,
+        cropTop: Int,
+        width: Int,
+        height: Int,
+        dstBuf: ByteBuffer,
+        dstOffset: Int,
+        scratchRowBuf: ByteArray? = null,
+        scratchDstRowBuf: ByteArray? = null
+    ) {
+        val src = bufSource.duplicate()
+        if (pixelStride == 1 && rowStride == width && cropLeft == 0 && cropTop == 0) {
+            src.position(0)
+            val needed = width * height
+            val avail = src.remaining().coerceAtMost(needed)
+            src.limit(avail)
+            dstBuf.position(dstOffset)
+            dstBuf.put(src)
+            return
+        }
+
+        val limit = src.limit()
+        var outPos = dstOffset
+        if (pixelStride == 1) {
+            val rowTmp = if (scratchRowBuf != null && scratchRowBuf.size >= width) scratchRowBuf else ByteArray(width)
+            for (r in 0 until height) {
+                val srcPos = (cropTop + r) * rowStride + cropLeft
+                val avail = (limit - srcPos).coerceAtLeast(0).coerceAtMost(width)
+                if (avail > 0) {
+                    src.position(srcPos)
+                    src.get(rowTmp, 0, avail)
+                    dstBuf.position(outPos)
+                    dstBuf.put(rowTmp, 0, avail)
+                }
+                outPos += width
+            }
+        } else {
+            val neededRow = ((width - 1) * pixelStride + 1).coerceAtLeast(1)
+            val rowTmp = if (scratchRowBuf != null && scratchRowBuf.size >= neededRow) scratchRowBuf else ByteArray(neededRow)
+            val outRowTmp = if (scratchDstRowBuf != null && scratchDstRowBuf.size >= width) scratchDstRowBuf else ByteArray(width)
+            for (r in 0 until height) {
+                val srcPos = (cropTop + r) * rowStride + cropLeft * pixelStride
+                val readLen = rowTmp.size.coerceAtMost((limit - srcPos).coerceAtLeast(0))
+                if (readLen > 0) {
+                    src.position(srcPos)
+                    src.get(rowTmp, 0, readLen)
+                    for (c in 0 until width) {
+                        val sIdx = c * pixelStride
+                        outRowTmp[c] = if (sIdx < readLen) rowTmp[sIdx] else 0
+                    }
+                    dstBuf.position(outPos)
+                    dstBuf.put(outRowTmp, 0, width)
+                }
+                outPos += width
+            }
+        }
+    }
 }
 
 /**
  * High-speed zero-disk hardware video decoder built on MediaExtractor + MediaCodec.
  * Features:
+ * - Direct ByteBuffer-backed CV_8UC1 YUV Mat (eliminates JVM ByteArray allocation & JNI put() copy)
  * - Bulk NV12 / NV21 semi-planar fast-path (avoids slow per-pixel UV loops)
  * - Synchronized BGR Mat ring pool (reuses native C++ frame Mats across frames)
  */
@@ -149,8 +250,9 @@ class FastVideoFrameDecoder(
     private val videoFile: File,
     private val rotationDegrees: Int
 ) {
-    private var yuvBytes = ByteArray(0)
+    private var yuvDirectBuf: ByteBuffer? = null
     private var stridedRowScratch = ByteArray(0)
+    private var stridedOutRowScratch = ByteArray(0)
     private var yuvMat: Mat? = null
     private var unrotatedScratchBgr: Mat? = null
 
@@ -286,9 +388,9 @@ class FastVideoFrameDecoder(
         } finally {
             yuvMat?.release()
             yuvMat = null
+            yuvDirectBuf = null
             unrotatedScratchBgr?.release()
             unrotatedScratchBgr = null
-            yuvBytes = ByteArray(0)
             clearMatPool()
             try {
                 codec?.stop()
@@ -318,18 +420,26 @@ class FastVideoFrameDecoder(
         val ySize = w * h
         val uvSize = ySize / 4
         val totalLen = ySize + 2 * uvSize
-        if (yuvBytes.size != totalLen) {
-            yuvBytes = ByteArray(totalLen)
+        val targetH = h + h / 2
+        val directBuf = yuvDirectBuf?.takeIf { it.capacity() == totalLen }
+            ?: ByteBuffer.allocateDirect(totalLen).order(ByteOrder.nativeOrder()).also {
+                yuvDirectBuf = it
+            }
+        if (yuvMat == null || yuvMat?.cols() != w || yuvMat?.rows() != targetH) {
             yuvMat?.release()
-            yuvMat = Mat(h + h / 2, w, CvType.CV_8UC1)
+            yuvMat = Mat(targetH, w, CvType.CV_8UC1, directBuf)
         }
+        directBuf.clear()
 
         val planes = image.planes
         val neededRow = (w * 2).coerceAtLeast(16)
         if (stridedRowScratch.size < neededRow) {
             stridedRowScratch = ByteArray(neededRow)
         }
-        FastYuvCopyMath.copyPlanarOrStridedPlane(
+        if (stridedOutRowScratch.size < w) {
+            stridedOutRowScratch = ByteArray(w)
+        }
+        FastYuvCopyMath.copyPlanarOrStridedPlaneToDirectBuffer(
             bufSource = planes[0].buffer,
             rowStride = planes[0].rowStride,
             pixelStride = planes[0].pixelStride,
@@ -337,9 +447,10 @@ class FastVideoFrameDecoder(
             cropTop = crop.top,
             width = w,
             height = h,
-            dst = yuvBytes,
+            dstBuf = directBuf,
             dstOffset = 0,
-            scratchRowBuf = stridedRowScratch
+            scratchRowBuf = stridedRowScratch,
+            scratchDstRowBuf = stridedOutRowScratch
         )
 
         val uPlane = planes[1]
@@ -372,33 +483,35 @@ class FastVideoFrameDecoder(
 
         val cvColorCode = when (layout) {
             YuvFastLayout.NV12 -> {
-                FastYuvCopyMath.copySemiPlanarUvPlane(
+                FastYuvCopyMath.copySemiPlanarUvPlaneToDirectBuffer(
                     interleavedBuf = uBuf,
                     cropLeftHalf = crop.left / 2,
                     cropTopHalf = crop.top / 2,
                     uvWidth = w / 2,
                     uvHeight = h / 2,
                     rowStride = uPlane.rowStride,
-                    dst = yuvBytes,
-                    dstOffset = ySize
+                    dstBuf = directBuf,
+                    dstOffset = ySize,
+                    scratchRowBuf = stridedRowScratch
                 )
                 Imgproc.COLOR_YUV2BGR_NV12
             }
             YuvFastLayout.NV21 -> {
-                FastYuvCopyMath.copySemiPlanarUvPlane(
+                FastYuvCopyMath.copySemiPlanarUvPlaneToDirectBuffer(
                     interleavedBuf = vBuf,
                     cropLeftHalf = crop.left / 2,
                     cropTopHalf = crop.top / 2,
                     uvWidth = w / 2,
                     uvHeight = h / 2,
                     rowStride = vPlane.rowStride,
-                    dst = yuvBytes,
-                    dstOffset = ySize
+                    dstBuf = directBuf,
+                    dstOffset = ySize,
+                    scratchRowBuf = stridedRowScratch
                 )
                 Imgproc.COLOR_YUV2BGR_NV21
             }
             YuvFastLayout.PLANAR_I420 -> {
-                FastYuvCopyMath.copyPlanarOrStridedPlane(
+                FastYuvCopyMath.copyPlanarOrStridedPlaneToDirectBuffer(
                     bufSource = uBuf,
                     rowStride = uPlane.rowStride,
                     pixelStride = uPlane.pixelStride,
@@ -406,11 +519,12 @@ class FastVideoFrameDecoder(
                     cropTop = crop.top / 2,
                     width = w / 2,
                     height = h / 2,
-                    dst = yuvBytes,
+                    dstBuf = directBuf,
                     dstOffset = ySize,
-                    scratchRowBuf = stridedRowScratch
+                    scratchRowBuf = stridedRowScratch,
+                    scratchDstRowBuf = stridedOutRowScratch
                 )
-                FastYuvCopyMath.copyPlanarOrStridedPlane(
+                FastYuvCopyMath.copyPlanarOrStridedPlaneToDirectBuffer(
                     bufSource = vBuf,
                     rowStride = vPlane.rowStride,
                     pixelStride = vPlane.pixelStride,
@@ -418,16 +532,16 @@ class FastVideoFrameDecoder(
                     cropTop = crop.top / 2,
                     width = w / 2,
                     height = h / 2,
-                    dst = yuvBytes,
+                    dstBuf = directBuf,
                     dstOffset = ySize + uvSize,
-                    scratchRowBuf = stridedRowScratch
+                    scratchRowBuf = stridedRowScratch,
+                    scratchDstRowBuf = stridedOutRowScratch
                 )
                 Imgproc.COLOR_YUV2BGR_I420
             }
         }
 
-        val localYuv = yuvMat ?: Mat(h + h / 2, w, CvType.CV_8UC1).also { yuvMat = it }
-        localYuv.put(0, 0, yuvBytes)
+        val localYuv = yuvMat ?: Mat(h + h / 2, w, CvType.CV_8UC1, directBuf).also { yuvMat = it }
 
         if (!needRotate) {
             val outBgr = obtainReusableBgrMat(h, w)

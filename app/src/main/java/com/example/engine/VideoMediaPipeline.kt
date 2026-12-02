@@ -79,7 +79,6 @@ class VideoMediaPipeline(
                 onnxRuntimeReady = ortReady,
                 realEsrganModelReady = onnxEngine.isRealEsrganReady,
                 dncnnModelReady = onnxEngine.isDncnnReady,
-                yunetModelReady = frameProcessor.isFaceDetectorReady,
                 activeExecutionProvider = onnxEngine.providerLabel,
                 hardwareProfile = onnxEngine.adaptiveProfile,
                 diagnosticMessage = diag
@@ -251,12 +250,24 @@ class VideoMediaPipeline(
                 ).apply { start() }
                 encoder = activeEncoder
 
-                // Ping-pong double-buffered Bitmaps overlap AI Enhance(N+1) with Hardware Encode(N)
+                val canUseDirectSurfacePath = onnxEngine.isGlesGpuReady &&
+                    (!outDims.needsAiSuperResolution || onnxEngine.gpuProcessor.isFastPostPassRecommended)
+                val directSurfaceAttached = canUseDirectSurfacePath &&
+                    activeEncoder.codecInputSurface?.let { surf ->
+                        val attached = onnxEngine.gpuProcessor.attachEncoderSurface(surf)
+                        if (attached) {
+                            activeEncoder.onBeforeSurfaceRelease = { onnxEngine.gpuProcessor.detachEncoderSurface() }
+                        }
+                        attached
+                    } == true
+
+                // Ping-pong double-buffered Bitmaps overlap AI Enhance(N+1) with Hardware Encode(N) when not on direct EGL path
                 val bmpA = Bitmap.createBitmap(outDims.width, outDims.height, Bitmap.Config.ARGB_8888)
                 val bmpB = Bitmap.createBitmap(outDims.width, outDims.height, Bitmap.Config.ARGB_8888)
                 outputBitmapA = bmpA
                 outputBitmapB = bmpB
                 var lastCompletedBitmap = bmpA
+                var lastFrameUsedDirectSurface = false
 
                 onProgress(
                     ProcessingProgress(
@@ -274,13 +285,13 @@ class VideoMediaPipeline(
                     "SpeedBudgetGovernor: mode=${mode.label} • max=${budgetGovernor.maxBudgetMs}ms • " +
                         "target=${String.format(Locale.US, "%.1f", budgetGovernor.targetMsPerFrame)}ms/f • " +
                         "tier=${budgetGovernor.activeTier.label} (k=${budgetGovernor.currentKeyframeInterval}) • " +
-                        "smooth=${if (cadenceInterpolate) "Flow 2x (${encoderFps.roundToInt()}fps)" else "VFR Stabilized (${safeFps.roundToInt()}fps)"}"
+                        "smooth=${if (cadenceInterpolate) "Flow 2x (${encoderFps.roundToInt()}fps)" else "VFR Stabilized (${safeFps.roundToInt()}fps)"} • " +
+                        "directEgl=${directSurfaceAttached}"
                 )
 
                 val channelCap = if (capabilities.availableRamMb > 1400L) 6 else 4
                 val frameChannel = Channel<DecodedFrame>(capacity = channelCap)
 
-                var totalFacesEnhanced = 0
                 var usedAiDenoiseAny = false
                 var dncnnFramesProcessed = 0
                 var dncnnAsyncPrefetchHits = 0
@@ -419,7 +430,15 @@ class VideoMediaPipeline(
                                 recoveredFrames++
                                 logger.warn("Recovered empty/corrupted frame #$frameIndex")
                                 if (frameIndex > 0) {
-                                    activeEncoder.encodeFrameWithPts(lastCompletedBitmap, currPtsUs)
+                                    if (lastFrameUsedDirectSurface &&
+                                        onnxEngine.gpuProcessor.reRenderLastOutputToEncoderSurface(outDims.width, outDims.height, currPtsUs * 1000L)
+                                    ) {
+                                        activeEncoder.notifyDirectSurfaceFrameRenderedAsync(currPtsUs)
+                                    } else {
+                                        onnxEngine.gpuProcessor.detachEncoderSurface()
+                                        lastFrameUsedDirectSurface = false
+                                        activeEncoder.encodeFrameWithPts(lastCompletedBitmap, currPtsUs)
+                                    }
                                     prevFramePtsUs = currPtsUs
                                 }
                                 continue
@@ -452,7 +471,7 @@ class VideoMediaPipeline(
                                             val midPtsUs = prevFramePtsUs + ((currPtsUs - prevFramePtsUs) / 2L).coerceAtLeast(1_000L)
                                             val interpBitmap = if ((encodeSlotIndex and 1) == 0) bmpA else bmpB
                                             encodeSlotIndex++
-                                            val interpDecision = speedDecision.copy(allowFaceDetect = false, allowDnCnn = true)
+                                            val interpDecision = speedDecision.copy(allowDnCnn = true)
                                             val interpResult = frameProcessor.processFrame(
                                                 srcBgr = interpScratchBgr,
                                                 outDims = outDims,
@@ -466,7 +485,9 @@ class VideoMediaPipeline(
                                                 logger = logger,
                                                 isCancelled = { cancelled.get() },
                                                 speedDecision = interpDecision,
-                                                modeBudgetFrameMs = modeBudgetFrameMs
+                                                modeBudgetFrameMs = modeBudgetFrameMs,
+                                                encodeDirectToSurface = directSurfaceAttached && onnxEngine.gpuProcessor.hasAttachedEncoderSurface,
+                                                encoderPtsNs = midPtsUs * 1000L
                                             )
                                             if (interpResult.usedAiDenoise) {
                                                 usedAiDenoiseAny = true
@@ -475,8 +496,14 @@ class VideoMediaPipeline(
                                             if (interpResult.dncnnInferenceMs > 0L) {
                                                 logger.dncnnInferenceMs.addAndGet(interpResult.dncnnInferenceMs)
                                             }
-                                            lastCompletedBitmap = interpBitmap
-                                            activeEncoder.enqueueFrameAsyncWithPts(interpBitmap, midPtsUs)
+                                            if (interpResult.renderedDirectToEncoderSurface) {
+                                                lastFrameUsedDirectSurface = true
+                                                activeEncoder.notifyDirectSurfaceFrameRenderedAsync(midPtsUs)
+                                            } else {
+                                                lastFrameUsedDirectSurface = false
+                                                lastCompletedBitmap = interpBitmap
+                                                activeEncoder.enqueueFrameAsyncWithPts(interpBitmap, midPtsUs)
+                                            }
                                             interpolatedFramesCount++
                                             colorEnhancedFramesCount++
                                             if (droppedGap > 0) stutterRepairsCount++
@@ -532,10 +559,21 @@ class VideoMediaPipeline(
                                             queuedNextItem = frameChannel.tryReceive().getOrNull()
                                         }
                                         val nextBgr = queuedNextItem?.bgrMat
+                                        val nextDecision = budgetGovernor.decisionForFrame(
+                                            frameIndex = queuedNextItem?.index ?: (frameIndex + 1),
+                                            isSceneCut = false,
+                                            forceLightweight = lightweightFallbackActive
+                                        )
+                                        val willRunNextSr = !lightweightFallbackActive &&
+                                            outDims.needsAiSuperResolution &&
+                                            outDims.tilesPerFrame > 0 &&
+                                            outDims.aiTileSize > 0 &&
+                                            nextDecision.runNeuralSrNow
                                         if (adaptiveParams.useAiDenoise &&
                                             nextBgr != null &&
                                             !nextBgr.empty() &&
-                                            !cancelled.get()
+                                            !cancelled.get() &&
+                                            onnxEngine.shouldUseAsyncDnCnnPrefetch(willRunNextSr)
                                         ) {
                                             pendingDnCnnPrefetch = onnxEngine.prefetchDnCnnAsync(
                                                 frameIndex = queuedNextItem!!.index,
@@ -544,9 +582,10 @@ class VideoMediaPipeline(
                                                 logger = logger
                                             )
                                         }
-                                    }
+                                    },
+                                    encodeDirectToSurface = directSurfaceAttached && onnxEngine.gpuProcessor.hasAttachedEncoderSurface,
+                                    encoderPtsNs = currPtsUs * 1000L
                                 )
-                                totalFacesEnhanced += frameResult.facesEnhanced
                                 if (frameResult.usedAiDenoise) {
                                     usedAiDenoiseAny = true
                                     dncnnFramesProcessed++
@@ -555,7 +594,6 @@ class VideoMediaPipeline(
                                 if (frameResult.usedDuplicateFrameReuse) duplicateFramesReused++
                                 if (frameResult.colorEnhanced) colorEnhancedFramesCount++
                                 if (frameResult.dncnnInferenceMs > 0L) logger.dncnnInferenceMs.addAndGet(frameResult.dncnnInferenceMs)
-                                if (frameResult.faceAiMs > 0L) logger.faceAiMs.addAndGet(frameResult.faceAiMs)
                                 if (frameResult.lightweightFallbackTriggered && !lightweightFallbackActive && speedDecision.runNeuralSrNow) {
                                     lightweightFallbackActive = true
                                     logger.speedFallbackEngaged = true
@@ -564,8 +602,14 @@ class VideoMediaPipeline(
                                 if (frameResult.activeAccelerationLabel.isNotBlank()) {
                                     activeAccelLabel = frameResult.activeAccelerationLabel
                                 }
-                                lastCompletedBitmap = targetBitmap
-                                activeEncoder.enqueueFrameAsyncWithPts(targetBitmap, currPtsUs)
+                                if (frameResult.renderedDirectToEncoderSurface) {
+                                    lastFrameUsedDirectSurface = true
+                                    activeEncoder.notifyDirectSurfaceFrameRenderedAsync(currPtsUs)
+                                } else {
+                                    lastFrameUsedDirectSurface = false
+                                    lastCompletedBitmap = targetBitmap
+                                    activeEncoder.enqueueFrameAsyncWithPts(targetBitmap, currPtsUs)
+                                }
                                 prevFramePtsUs = currPtsUs
 
                                 if (adaptiveParams.enableSmoothness) {
@@ -586,7 +630,15 @@ class VideoMediaPipeline(
                                 logger.error("Frame $frameIndex processing error", t)
                                 recoveredFrames++
                                 if (frameIndex > 0) {
-                                    activeEncoder.encodeFrameWithPts(lastCompletedBitmap, currPtsUs)
+                                    if (lastFrameUsedDirectSurface &&
+                                        onnxEngine.gpuProcessor.reRenderLastOutputToEncoderSurface(outDims.width, outDims.height, currPtsUs * 1000L)
+                                    ) {
+                                        activeEncoder.notifyDirectSurfaceFrameRenderedAsync(currPtsUs)
+                                    } else {
+                                        onnxEngine.gpuProcessor.detachEncoderSurface()
+                                        lastFrameUsedDirectSurface = false
+                                        activeEncoder.encodeFrameWithPts(lastCompletedBitmap, currPtsUs)
+                                    }
                                     prevFramePtsUs = currPtsUs
                                 } else {
                                     throw t
@@ -789,7 +841,6 @@ class VideoMediaPipeline(
                     processingDurationMs = totalElapsed,
                     qualityAnalysis = qualityAnalysis,
                     appliedParams = adaptiveParams,
-                    facesEnhancedCount = totalFacesEnhanced,
                     usedAiSuperResolution = outDims.needsAiSuperResolution && !lightweightFallbackActive && onnxEngine.isRealEsrganReady,
                     usedAiDenoise = usedAiDenoiseAny,
                     diagnostics = diagnostics

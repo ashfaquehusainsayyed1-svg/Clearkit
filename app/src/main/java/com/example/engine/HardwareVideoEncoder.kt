@@ -54,6 +54,8 @@ class HardwareVideoEncoder(
     private val ptsQueueUs = ArrayDeque<Long>()
     private val totalEncodeTimeMsAtomic = AtomicLong(0L)
     val totalEncodeTimeMs: Long get() = totalEncodeTimeMsAtomic.get()
+    val codecInputSurface: Surface? get() = inputSurface
+    var onBeforeSurfaceRelease: (() -> Unit)? = null
 
     fun start() {
         val candidates = buildList {
@@ -227,8 +229,7 @@ class HardwareVideoEncoder(
         encodeFrameInternal(bitmap, ptsUs)
     }
 
-    private fun encodeFrameInternal(bitmap: Bitmap, ptsUs: Long) {
-        val t0 = System.currentTimeMillis()
+    private fun sanitizeAndQueuePts(ptsUs: Long) {
         synchronized(ptsLock) {
             val safePts = if (ptsUs >= 0L) {
                 if (lastQueuedPtsUs < 0L) ptsUs else maxOf(ptsUs, lastQueuedPtsUs + 1_000L)
@@ -238,6 +239,31 @@ class HardwareVideoEncoder(
             lastQueuedPtsUs = safePts
             ptsQueueUs.addLast(safePts)
         }
+    }
+
+    fun notifyDirectSurfaceFrameRenderedAsync(ptsUs: Long) {
+        awaitPendingEncode()
+        val t0 = System.currentTimeMillis()
+        sanitizeAndQueuePts(ptsUs)
+        val exec = encodeExecutor
+        if (exec == null || exec.isShutdown) {
+            drainEncoder(endOfStream = false)
+            totalEncodeTimeMsAtomic.addAndGet(System.currentTimeMillis() - t0)
+            return
+        }
+        pendingEncodeFuture = exec.submit {
+            try {
+                drainEncoder(endOfStream = false)
+                totalEncodeTimeMsAtomic.addAndGet(System.currentTimeMillis() - t0)
+            } catch (t: Throwable) {
+                asyncError.compareAndSet(null, t)
+            }
+        }
+    }
+
+    private fun encodeFrameInternal(bitmap: Bitmap, ptsUs: Long) {
+        val t0 = System.currentTimeMillis()
+        sanitizeAndQueuePts(ptsUs)
         val surface = inputSurface ?: throw IllegalStateException("Encoder surface not initialized")
         val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             surface.lockHardwareCanvas()
@@ -352,6 +378,9 @@ class HardwareVideoEncoder(
         pendingEncodeFuture = null
         encodeExecutor?.shutdownNow()
         encodeExecutor = null
+
+        runCatching { onBeforeSurfaceRelease?.invoke() }
+        onBeforeSurfaceRelease = null
 
         try {
             inputSurface?.release()

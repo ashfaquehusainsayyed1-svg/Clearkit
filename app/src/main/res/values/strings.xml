@@ -41,4 +41,9 @@
     <string name="proprietary_copyright_notice">Copyright © ClearKit. All rights reserved. ClearKit application code, user interface, and custom GPU/video pipelines are proprietary and closed-source.</string>
     <string name="ijg_mandatory_notice">This software is based in part on the work of the Independent JPEG Group.</string>
     <string name="mpl_eigen_notice">Eigen (MPL-2.0) is linked inside ONNX Runtime unmodified as part of a Larger Work. Source code: https://gitlab.com/libeigen/eigen &amp; https://github.com/microsoft/onnxruntime</string>
+    <string name="exit_confirm_title">Exit ClearKit?</string>
+    <string name="exit_confirm_message">Are you sure you want to close the app?</string>
+    <string name="exit_confirm_processing_message">Video enhancement is still running in the background and will continue in your notifications. Exit the studio screen?</string>
+    <string name="action_exit">Exit</string>
+    <string name="action_stay">Stay</string>
 </resources>

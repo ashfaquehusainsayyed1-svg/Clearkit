@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -120,6 +121,8 @@ import com.example.ui.theme.SubtleSteel
 @Composable
 fun VideoEnhancerScreen(
     uiState: MainUiState,
+    navigation: AppNavigationController = rememberAppNavigation(),
+    onRequestExit: () -> Unit = {},
     onVideoSelected: (Uri) -> Unit,
     onStartWithAd: (String) -> Unit,
     onCancelEnhancement: () -> Unit,
@@ -133,14 +136,21 @@ fun VideoEnhancerScreen(
         uri?.let(onVideoSelected)
     }
 
-    var showHardwareDialog by remember { mutableStateOf(false) }
-    var showLicensesScreen by remember { mutableStateOf(false) }
+    val currentRoute = navigation.currentRoute
 
-    if (showLicensesScreen) {
+    if (currentRoute is AppRoute.Licenses) {
         LicensesAndAboutScreen(
-            onBack = { showLicensesScreen = false }
+            onBack = { navigation.popBack() }
         )
         return
+    }
+
+    BackHandler(enabled = currentRoute is AppRoute.Home) {
+        onRequestExit()
+    }
+
+    BackHandler(enabled = currentRoute is AppRoute.HardwareSettings) {
+        navigation.popBack()
     }
 
     Scaffold(
@@ -166,8 +176,8 @@ fun VideoEnhancerScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 StudioHeader(
-                    onAboutClick = { showLicensesScreen = true },
-                    onSettingsClick = { showHardwareDialog = true }
+                    onAboutClick = { navigation.navigateTo(AppRoute.Licenses) },
+                    onSettingsClick = { navigation.navigateTo(AppRoute.HardwareSettings) }
                 )
 
                 // Error Banner
@@ -240,18 +250,15 @@ fun VideoEnhancerScreen(
         }
     }
 
-    if (showHardwareDialog) {
+    if (currentRoute is AppRoute.HardwareSettings) {
         AdaptiveHardwareDiagnosticsDialog(
             health = uiState.engineHealth,
             capabilities = uiState.deviceCapabilities,
             isProcessing = uiState.isProcessing,
             isBenchmarking = uiState.isBenchmarkingHardware,
             onRebenchmark = onRebenchmarkHardware,
-            onOpenLicenses = {
-                showHardwareDialog = false
-                showLicensesScreen = true
-            },
-            onDismiss = { showHardwareDialog = false }
+            onOpenLicenses = { navigation.navigateTo(AppRoute.Licenses) },
+            onDismiss = { navigation.popBack() }
         )
     }
 }
@@ -823,9 +830,6 @@ private fun EnhancementReportCard(result: EnhancementResult) {
             val appliedLine = buildString {
                 append("AI Models: Real-ESRGAN ${if (result.usedAiSuperResolution) "Active" else "Fallback"}")
                 append(" • DnCNN ${if (result.usedAiDenoise) "Active" else "Off"}")
-                if (result.facesEnhancedCount > 0) {
-                    append(" • Face AI (${result.facesEnhancedCount} detections)")
-                }
                 append(" • ${result.originalMetadata.resolutionLabel} → ${result.outputDimensions.label}")
             }
             Text(
@@ -848,7 +852,7 @@ private fun EnhancementReportCard(result: EnhancementResult) {
                 Text(
                     text = "Engine: $perModelText • $tileLabel • " +
                         "SR ${diag.aiInferenceMs / 1000}s • DnCNN ${diag.dncnnInferenceMs / 1000}s • " +
-                        "Face ${diag.faceAiMs / 1000}s • Encode ${diag.encodingMs / 1000}s • Peak ${diag.peakMemoryMb}MB",
+                        "Encode ${diag.encodingMs / 1000}s • Peak ${diag.peakMemoryMb}MB",
                     style = MaterialTheme.typography.labelSmall,
                     color = SubtleSteel
                 )
@@ -1085,7 +1089,7 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "NNAPI: ${probe.nnapiDriversSummary} • QNN: ${probe.qnnStatusLabel}",
+                                text = "NNAPI: ${probe.nnapiDriversSummary}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1119,8 +1123,7 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                 } else {
                     listOf(
                         ModelKind.REAL_ESRGAN,
-                        ModelKind.DNCNN,
-                        ModelKind.FACE_YUNET
+                        ModelKind.DNCNN
                     ).forEach { modelKind ->
                         val plan = profile.plans[modelKind]
                         Surface(

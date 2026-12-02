@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import com.example.model.AcceleratorKind
 import com.example.model.AdaptiveHardwareProfile
 import com.example.model.BackendCandidateId
 import com.example.model.DeviceCapabilities
@@ -25,25 +26,33 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 data class TileProcessOutcome(
     val outputBgr: Mat,
     val usedLightweightFallback: Boolean,
     val fallbackReason: String? = null,
     val activeAccelerationLabel: String,
-    val faceAiMs: Long = 0L,
-    val staticTilesReused: Int = 0
+    val staticTilesReused: Int = 0,
+    val outputIsRgb: Boolean = false
 )
+
+object DnCnnAsyncPolicy {
+    fun shouldUsePrefetch(
+        willRunNeuralSr: Boolean,
+        srKind: AcceleratorKind?,
+        dncnnKind: AcceleratorKind?
+    ): Boolean {
+        if (!willRunNeuralSr) return true
+        return srKind != AcceleratorKind.CPU || dncnnKind != AcceleratorKind.CPU
+    }
+}
 
 /**
  * Pure-Kotlin Q4 fixed-point DnCNN residual math & edge-gated flat-block grain suppressor.
@@ -138,6 +147,37 @@ object DnCnnResidualMath {
         val right = frameY[row * width + colRight].toInt() and 0xFF
         return abs(right - left)
     }
+
+    fun computeGrainSigmaBlend(strength: Float): Float {
+        return (clampStrength(strength) * 0.28).coerceIn(0.04, 0.24).toFloat()
+    }
+
+    fun bilinearSampleNormalized(
+        grid256: FloatArray,
+        xPixel: Int,
+        yPixel: Int,
+        frameWidth: Int,
+        frameHeight: Int
+    ): Float {
+        if (grid256.size < 256 * 256 || frameWidth <= 0 || frameHeight <= 0) return 0f
+        val u = ((xPixel + 0.5f) / frameWidth.toFloat()) * 256f - 0.5f
+        val v = ((yPixel + 0.5f) / frameHeight.toFloat()) * 256f - 0.5f
+        val fx = u.coerceIn(0f, 255f)
+        val fy = v.coerceIn(0f, 255f)
+        val x0 = floor(fx).toInt()
+        val y0 = floor(fy).toInt()
+        val x1 = min(x0 + 1, 255)
+        val y1 = min(y0 + 1, 255)
+        val wx = fx - x0
+        val wy = fy - y0
+        val r00 = grid256[y0 * 256 + x0]
+        val r10 = grid256[y0 * 256 + x1]
+        val r01 = grid256[y1 * 256 + x0]
+        val r11 = grid256[y1 * 256 + x1]
+        val top = r00 + (r10 - r00) * wx
+        val bot = r01 + (r11 - r01) * wx
+        return top + (bot - top) * wy
+    }
 }
 
 class OnnxAiInferenceEngine(private val context: Context) {
@@ -145,15 +185,16 @@ class OnnxAiInferenceEngine(private val context: Context) {
     private val envLazy = lazy { OrtEnvironment.getEnvironment() }
     private val env: OrtEnvironment get() = envLazy.value
     val gpuProcessor: GlesGpuImageProcessor = GlesGpuImageProcessor()
-    private val yuNetRunnerLazy = lazy { YuNetOnnxRunner(env) }
-    val yuNetRunner: YuNetOnnxRunner get() = yuNetRunnerLazy.value
     private val hwAccelerator: AdaptiveHardwareAccelerator by lazy {
         AdaptiveHardwareAccelerator(context, env)
     }
 
     // Independent ranked fallback chains per AI model
+    private var cachedSrModelFile: File? = null
     private var srRankedSessions: List<Pair<BackendCandidateId, OrtSession>> = emptyList()
     private var srActiveIndex: Int = 0
+    private var sizedSrSessionKey: String = ""
+    private var sizedSrSession: OrtSession? = null
     private var dncnnRankedSessions: List<Pair<BackendCandidateId, OrtSession>> = emptyList()
     private var dncnnActiveIndex: Int = 0
 
@@ -209,6 +250,9 @@ class OnnxAiInferenceEngine(private val context: Context) {
 
     // High-res Q4 fixed-point residual + edge-gated grain suppression scratch Mats (strict fixed CvTypes)
     private var dncnnResidualF: Mat? = null
+    private var dncnnGpuResByteBuf: ByteBuffer? = null
+    private var dncnnGpuResFloatBuf: FloatBuffer? = null
+    private var dncnnGpuResMat: Mat? = null
     private var dncnnResQ4Mat256: Mat? = null
     private var dncnnResQ4Up: Mat? = null
     private var dncnnYQ4Mat: Mat? = null
@@ -245,15 +289,6 @@ class OnnxAiInferenceEngine(private val context: Context) {
     private var invWeightThreeMat: Mat? = null
     private var weightClampFloorMat: Mat? = null
     private var outRgb8u: Mat? = null
-
-    // Face ROI super-resolution buffers & canonical mask template (zero per-frame heap churn)
-    private var faceSrFloatMat: Mat? = null
-    private var faceMaskTemplate128: Mat? = null
-    private var faceMaskScaledSingle: Mat? = null
-    private var faceMask3C: Mat? = null
-    private var faceDstSubF: Mat? = null
-    private var faceSrWeightedF: Mat? = null
-    private var faceBlendF: Mat? = null
 
     // Lightweight OpenCV & halo-clamped sharpen scratch Mats
     private var lwBlurMat: Mat? = null
@@ -295,13 +330,10 @@ class OnnxAiInferenceEngine(private val context: Context) {
             "ai_models/realesrgan/realesr_general_x4v3.onnx",
             File(modelDir, "realesrgan/realesr_general_x4v3.onnx")
         )
+        cachedSrModelFile = srFile
         val dncnnFile = copySafe(
             "ai_models/denoise/dncnn.onnx",
             File(modelDir, "denoise/dncnn.onnx")
-        )
-        val yunetFile = copySafe(
-            "ai_models/face_enhancement/face_detection_yunet_2023mar.onnx",
-            File(modelDir, "face_enhancement/face_detection_yunet_2023mar.onnx")
         )
 
         glesGpuAvailable = runCatching { gpuProcessor.ensureInitialized(logger) }.getOrDefault(false)
@@ -317,8 +349,6 @@ class OnnxAiInferenceEngine(private val context: Context) {
         val bundle = hwAccelerator.buildOrRestoreExecutionBundle(
             srFile = srFile,
             dncnnFile = dncnnFile,
-            yunetFile = yunetFile,
-            yunetRunner = yuNetRunner,
             capabilities = capabilities,
             forceRebenchmark = forceRebenchmark,
             logger = logger
@@ -369,21 +399,18 @@ class OnnxAiInferenceEngine(private val context: Context) {
     private fun refreshActiveLabelsAndSummary() {
         val srCurr = srRankedSessions.getOrNull(srActiveIndex)?.first
         val dnCurr = dncnnRankedSessions.getOrNull(dncnnActiveIndex)?.first
-        val faceCurr = yuNetRunner.currentAcceleratorKind
 
         val srKindLabel = srCurr?.kind?.label ?: "CPU"
         val dnKindLabel = dnCurr?.kind?.label ?: "CPU"
-        activeProviderDescription = "SR:$srKindLabel • DN:$dnKindLabel • Face:${faceCurr.label}"
+        activeProviderDescription = "SR:$srKindLabel • DN:$dnKindLabel"
 
         val prof = adaptiveProfile
         benchmarkDetails = if (prof != null) {
             val srPlan = prof.plans[ModelKind.REAL_ESRGAN]
             val dnPlan = prof.plans[ModelKind.DNCNN]
-            val fcPlan = prof.plans[ModelKind.FACE_YUNET]
             buildString {
                 srPlan?.let { append("SR=${it.selectedLabel}(${it.measuredLatencyMs}ms)") }
                 dnPlan?.let { append(" | DN=${it.selectedLabel}(${it.measuredLatencyMs}ms)") }
-                fcPlan?.let { append(" | Face=${it.selectedLabel}(${it.measuredLatencyMs}ms)") }
                 if (prof.fromCache) append(" [Cached]")
             }
         } else {
@@ -392,6 +419,16 @@ class OnnxAiInferenceEngine(private val context: Context) {
     }
 
     fun currentPerModelSummary(): String = activeProviderDescription
+
+    fun shouldUseAsyncDnCnnPrefetch(willRunNeuralSr: Boolean): Boolean {
+        val srKind = srRankedSessions.getOrNull(srActiveIndex)?.first?.kind
+        val dnKind = dncnnRankedSessions.getOrNull(dncnnActiveIndex)?.first?.kind
+        return DnCnnAsyncPolicy.shouldUsePrefetch(
+            willRunNeuralSr = willRunNeuralSr,
+            srKind = srKind,
+            dncnnKind = dnKind
+        )
+    }
 
     /**
      * Submits asynchronous DnCNN neural inference on Slot 1 for the next queued BGR frame
@@ -583,6 +620,87 @@ class OnnxAiInferenceEngine(private val context: Context) {
         }
     }
 
+    data class DnCnnGpuResidualResult(
+        val applied: Boolean,
+        val residualFloatBuf: FloatBuffer? = null,
+        val grainSigmaBlend: Float = 0f,
+        val dncnnMs: Long = 0L,
+        val usedAsyncPrefetchHit: Boolean = false
+    )
+
+    fun computeDnCnnNormalizedResidual256(
+        srcBgr: Mat,
+        strength: Float,
+        frameIndex: Int = -1,
+        prefetchedToken: DnCnnPrefetchToken? = null,
+        logger: EngineDiagnosticsLogger? = null
+    ): DnCnnGpuResidualResult {
+        if (!isDncnnReady || srcBgr.empty()) {
+            return DnCnnGpuResidualResult(applied = false)
+        }
+        val w = srcBgr.cols()
+        val h = srcBgr.rows()
+        if (w <= dncnnTileSize && h <= dncnnTileSize) {
+            return DnCnnGpuResidualResult(applied = false)
+        }
+        val t0 = System.currentTimeMillis()
+        val blend = DnCnnResidualMath.clampStrength(strength)
+        val grainSigmaBlend = DnCnnResidualMath.computeGrainSigmaBlend(strength)
+
+        var activeSlot = 0
+        var usedPrefetchHit = false
+        if (prefetchedToken != null &&
+            frameIndex >= 0 &&
+            prefetchedToken.frameIndex == frameIndex &&
+            prefetchedToken.srcWidth == w &&
+            prefetchedToken.srcHeight == h
+        ) {
+            val prefetchOk = runCatching { prefetchedToken.future.get() }.getOrDefault(false)
+            if (prefetchOk) {
+                activeSlot = 1
+                usedPrefetchHit = true
+            }
+        } else if (prefetchedToken != null && !prefetchedToken.future.isDone) {
+            runCatching { prefetchedToken.future.cancel(false) }
+        }
+
+        ensureDnCnnSlotBuffers(activeSlot)
+        val padMat = dncnnPadMats[activeSlot]!!
+        val inFloatMat = dncnnInMats[activeSlot]!!
+        val outTileMat = dncnnOutMats[activeSlot]!!
+        val smallBgr = dncnnAsyncBgrSmall ?: Mat().also { dncnnAsyncBgrSmall = it }
+
+        return try {
+            if (!usedPrefetchHit) {
+                Imgproc.resize(srcBgr, smallBgr, Size(dncnnTileSize.toDouble(), dncnnTileSize.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+                Imgproc.cvtColor(smallBgr, padMat, Imgproc.COLOR_BGR2GRAY)
+                padMat.convertTo(inFloatMat, CvType.CV_32FC1, 1.0 / 255.0)
+                runDnCnnSlotWithFallback(slot = activeSlot, logger = logger)
+            }
+
+            val resF = dncnnResidualF!!
+            val gpuMat = dncnnGpuResMat!!
+            val gpuFloatBuf = dncnnGpuResFloatBuf!!
+            Core.subtract(outTileMat, inFloatMat, resF)
+            resF.convertTo(gpuMat, CvType.CV_32FC1, blend)
+            gpuFloatBuf.rewind()
+            DnCnnGpuResidualResult(
+                applied = true,
+                residualFloatBuf = gpuFloatBuf,
+                grainSigmaBlend = grainSigmaBlend,
+                dncnnMs = System.currentTimeMillis() - t0,
+                usedAsyncPrefetchHit = usedPrefetchHit
+            )
+        } catch (t: Throwable) {
+            logger?.warn("DnCNN GPU residual error (${t.message})")
+            DnCnnGpuResidualResult(
+                applied = false,
+                dncnnMs = System.currentTimeMillis() - t0,
+                usedAsyncPrefetchHit = usedPrefetchHit
+            )
+        }
+    }
+
     fun denoiseLuminanceYWithDnCnn(
         yChan: Mat,
         strength: Float,
@@ -677,11 +795,10 @@ class OnnxAiInferenceEngine(private val context: Context) {
         deblurStrength: Float = 0.50f,
         aiSharpening: Float = 0.32f,
         fallbackSharpnessBoost: Float = 0.28f,
-        faces: List<Rect> = emptyList(),
-        faceEnhanceStrength: Float = 0.65f,
         isSceneCut: Boolean = false,
         modeBudgetFrameMs: Long = AiSpeedPolicy.MAX_ACCEPTABLE_AI_FRAME_MS,
         applyCpuPostSharpen: Boolean = true,
+        preferRgbOutput: Boolean = false,
         isCancelled: () -> Boolean,
         logger: EngineDiagnosticsLogger? = null,
         onTileProgress: (done: Int, total: Int, tileSize: Int) -> Unit = { _, _, _ -> }
@@ -711,7 +828,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 outputBgr = lw,
                 usedLightweightFallback = true,
                 activeAccelerationLabel = label,
-                faceAiMs = 0L
+                outputIsRgb = false
             )
         }
 
@@ -848,15 +965,20 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 modeBudgetFrameMs = modeBudgetFrameMs
             )
 
-            val finalBgr = Mat(safeOutH, safeOutW, CvType.CV_8UC3)
-            Imgproc.cvtColor(outRgb8u!!, finalBgr, Imgproc.COLOR_RGB2BGR)
+            val finalOut = if (preferRgbOutput && !hitLimit) {
+                outRgb8u!!.clone()
+            } else {
+                Mat(safeOutH, safeOutW, CvType.CV_8UC3).also {
+                    Imgproc.cvtColor(outRgb8u!!, it, Imgproc.COLOR_RGB2BGR)
+                }
+            }
             return TileProcessOutcome(
-                outputBgr = finalBgr,
+                outputBgr = finalOut,
                 usedLightweightFallback = hitLimit,
                 fallbackReason = if (hitLimit) "Speed budget guard: ${tileMs}ms/tile > ${modeBudgetFrameMs}ms budget" else null,
                 activeAccelerationLabel = activeProviderDescription,
-                faceAiMs = 0L,
-                staticTilesReused = if (reusedSingle) 1 else 0
+                staticTilesReused = if (reusedSingle) 1 else 0,
+                outputIsRgb = preferRgbOutput && !hitLimit
             )
         }
 
@@ -1037,8 +1159,8 @@ class OnnxAiInferenceEngine(private val context: Context) {
                     usedLightweightFallback = true,
                     fallbackReason = reason,
                     activeAccelerationLabel = label,
-                    faceAiMs = 0L,
-                    staticTilesReused = reusedInFrame
+                    staticTilesReused = reusedInFrame,
+                    outputIsRgb = false
                 )
             }
         }
@@ -1068,35 +1190,20 @@ class OnnxAiInferenceEngine(private val context: Context) {
             applyCpuPostSharpen = applyCpuPostSharpen
         )
 
-        var faceMs = 0L
-        if (faces.isNotEmpty() && faceEnhanceStrength >= 0.25f) {
-            val tf0 = System.currentTimeMillis()
-            enhanceFaceRegionsWithSr(
-                srcRgb = localRgb,
-                targetRgb8u = outRgb8u!!,
-                inW = inW,
-                inH = inH,
-                outW = safeOutW,
-                outH = safeOutH,
-                faces = faces,
-                safeTileSize = safeTileSize,
-                fixedShape = fixedShape,
-                strength = faceEnhanceStrength,
-                isCancelled = isCancelled,
-                logger = logger
-            )
-            faceMs = System.currentTimeMillis() - tf0
+        val finalOut = if (preferRgbOutput) {
+            outRgb8u!!.clone()
+        } else {
+            Mat(safeOutH, safeOutW, CvType.CV_8UC3).also {
+                Imgproc.cvtColor(outRgb8u!!, it, Imgproc.COLOR_RGB2BGR)
+            }
         }
 
-        val finalBgr = Mat(safeOutH, safeOutW, CvType.CV_8UC3)
-        Imgproc.cvtColor(outRgb8u!!, finalBgr, Imgproc.COLOR_RGB2BGR)
-
         return TileProcessOutcome(
-            outputBgr = finalBgr,
+            outputBgr = finalOut,
             usedLightweightFallback = false,
             activeAccelerationLabel = activeProviderDescription,
-            faceAiMs = faceMs,
-            staticTilesReused = reusedInFrame
+            staticTilesReused = reusedInFrame,
+            outputIsRgb = preferRgbOutput
         )
     }
 
@@ -1178,143 +1285,6 @@ class OnnxAiInferenceEngine(private val context: Context) {
         Core.min(detail, maxN, mat8u)
     }
 
-    private fun enhanceFaceRegionsWithSr(
-        srcRgb: Mat,
-        targetRgb8u: Mat,
-        inW: Int,
-        inH: Int,
-        outW: Int,
-        outH: Int,
-        faces: List<Rect>,
-        safeTileSize: Int,
-        fixedShape: LongArray,
-        strength: Float,
-        isCancelled: () -> Boolean,
-        logger: EngineDiagnosticsLogger?
-    ) {
-        val chIn = tileChannelsA!!
-        val paddedTile = tilePaddedMatA!!
-        val floatTileHwc = tileFloatHwcA!!
-        val directBuf = tileInBufA!!
-        val cachedTensor = tileCachedTensorA!!
-        val scaleX = outW.toDouble() / inW.toDouble()
-        val scaleY = outH.toDouble() / inH.toDouble()
-
-        val faceSrF = faceSrFloatMat ?: Mat().also { faceSrFloatMat = it }
-        val templateMask = getOrCreateFaceMaskTemplate128()
-        val maskScaled = faceMaskScaledSingle ?: Mat().also { faceMaskScaledSingle = it }
-        val mask3 = faceMask3C ?: Mat().also { faceMask3C = it }
-        val dstSubF = faceDstSubF ?: Mat().also { faceDstSubF = it }
-        val srWeightedF = faceSrWeightedF ?: Mat().also { faceSrWeightedF = it }
-        val blendOutF = faceBlendF ?: Mat().also { faceBlendF = it }
-        val maxWeight = strength.toDouble().coerceIn(0.25, 0.92)
-
-        for (face in faces.take(1)) {
-            if (isCancelled()) break
-
-            val padX = (face.width * 0.35).roundToInt()
-            val padTop = (face.height * 0.45).roundToInt()
-            val padBot = (face.height * 0.28).roundToInt()
-
-            val fx0 = (face.x - padX).coerceIn(0, inW - 2)
-            val fy0 = (face.y - padTop).coerceIn(0, inH - 2)
-            val fx1 = (face.x + face.width + padX).coerceIn(fx0 + 2, inW)
-            val fy1 = (face.y + face.height + padBot).coerceIn(fy0 + 2, inH)
-            val fw = fx1 - fx0
-            val fh = fy1 - fy0
-            if (fw < 16 || fh < 16) continue
-
-            val roi = Mat(srcRgb, Rect(fx0, fy0, fw, fh))
-            val validSrW: Int
-            val validSrH: Int
-            if (fw <= safeTileSize && fh <= safeTileSize) {
-                Core.copyMakeBorder(
-                    roi, paddedTile,
-                    0, safeTileSize - fh,
-                    0, safeTileSize - fw,
-                    Core.BORDER_REFLECT_101
-                )
-                validSrW = fw * 4
-                validSrH = fh * 4
-            } else {
-                Imgproc.resize(roi, paddedTile, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
-                validSrW = safeTileSize * 4
-                validSrH = safeTileSize * 4
-            }
-            roi.release()
-
-            paddedTile.convertTo(floatTileHwc, CvType.CV_32FC3, 1.0 / 255.0)
-            for (c in 0 until 3) {
-                Core.extractChannel(floatTileHwc, chIn[c], c)
-            }
-            directBuf.rewind()
-
-            val outX0 = floor(fx0 * scaleX).toInt().coerceIn(0, outW - 2)
-            val outY0 = floor(fy0 * scaleY).toInt().coerceIn(0, outH - 2)
-            val outX1 = ceil(fx1 * scaleX).toInt().coerceIn(outX0 + 2, outW)
-            val outY1 = ceil(fy1 * scaleY).toInt().coerceIn(outY0 + 2, outH)
-            val outFw = outX1 - outX0
-            val outFh = outY1 - outY0
-
-            runSrTileAndResizeDirect(
-                inputBuf = directBuf,
-                cachedTensor = cachedTensor,
-                shape = fixedShape,
-                tileSize = safeTileSize,
-                validSrW = validSrW,
-                validSrH = validSrH,
-                dstSize = Size(outFw.toDouble(), outFh.toDouble()),
-                outResizedHwc = faceSrF,
-                logger = logger
-            )
-
-            // Resize cached canonical 128x128 elliptical mask instead of reallocating FloatArrays per face
-            Imgproc.resize(templateMask, maskScaled, Size(outFw.toDouble(), outFh.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
-            if (abs(maxWeight - 1.0) > 0.01) {
-                maskScaled.convertTo(maskScaled, CvType.CV_32FC1, maxWeight, 0.0)
-            }
-            Core.merge(listOf(maskScaled, maskScaled, maskScaled), mask3)
-
-            val dstSub = Mat(targetRgb8u, Rect(outX0, outY0, outFw, outFh))
-            try {
-                dstSub.convertTo(dstSubF, CvType.CV_32FC3)
-                faceSrF.convertTo(srWeightedF, CvType.CV_32FC3, 255.0)
-                // Alpha blend: dst + mask * (sr - dst) -> avoids Mat.ones & invMask3 allocation completely!
-                Core.subtract(srWeightedF, dstSubF, blendOutF)
-                Core.multiply(blendOutF, mask3, blendOutF)
-                Core.add(dstSubF, blendOutF, dstSubF)
-                dstSubF.convertTo(dstSub, CvType.CV_8UC3)
-            } finally {
-                dstSub.release()
-            }
-        }
-    }
-
-    private fun getOrCreateFaceMaskTemplate128(): Mat {
-        faceMaskTemplate128?.let { return it }
-        val size = 128
-        val data = FloatArray(size * size)
-        val half = size * 0.5f
-        for (y in 0 until size) {
-            val dy = (y - half) / half
-            val rowOff = y * size
-            for (x in 0 until size) {
-                val dx = (x - half) / half
-                val radial = sqrt(dx * dx + dy * dy).coerceIn(0f, 1f)
-                data[rowOff + x] = if (radial < 0.45f) {
-                    1f
-                } else {
-                    val t = (radial - 0.45f) / 0.55f
-                    0.5f * (1f + cos(PI.toFloat() * t))
-                }
-            }
-        }
-        return Mat(size, size, CvType.CV_32FC1).also {
-            it.put(0, 0, data)
-            faceMaskTemplate128 = it
-        }
-    }
-
     fun enhanceFastLightweightCopy(
         srcBgr: Mat,
         sharpnessBoost: Float = 0.28f,
@@ -1335,6 +1305,36 @@ class OnnxAiInferenceEngine(private val context: Context) {
         return out
     }
 
+    private fun resolveActiveSrSession(
+        backendId: BackendCandidateId,
+        defaultSession: OrtSession,
+        tileSize: Int
+    ): OrtSession {
+        val isNnapi = backendId == BackendCandidateId.NNAPI_GPU ||
+            backendId == BackendCandidateId.NNAPI_NPU ||
+            backendId == BackendCandidateId.NNAPI_AUTO
+        if (!isNnapi || tileSize == 192) {
+            return defaultSession
+        }
+        val key = "${backendId.name}_$tileSize"
+        sizedSrSession?.takeIf { sizedSrSessionKey == key }?.let { return it }
+
+        val srFile = cachedSrModelFile ?: return defaultSession
+        val threads = adaptiveProfile?.plans?.get(ModelKind.REAL_ESRGAN)?.selectedThreads ?: 4
+        val created = hwAccelerator.createSizedSrSessionForBackend(
+            srFile = srFile,
+            backendId = backendId,
+            threads = threads,
+            tileW = tileSize,
+            tileH = tileSize
+        ) ?: throw IllegalStateException("NNAPI static session init rejected ${tileSize}px")
+
+        runCatching { sizedSrSession?.close() }
+        sizedSrSession = created
+        sizedSrSessionKey = key
+        return created
+    }
+
     private fun runSrTileAndResizeDirect(
         inputBuf: FloatBuffer,
         cachedTensor: OnnxTensor,
@@ -1347,8 +1347,9 @@ class OnnxAiInferenceEngine(private val context: Context) {
         logger: EngineDiagnosticsLogger?
     ) {
         while (srActiveIndex < srRankedSessions.size) {
-            val (backendId, current) = srRankedSessions[srActiveIndex]
+            val (backendId, baseSession) = srRankedSessions[srActiveIndex]
             try {
+                val current = resolveActiveSrSession(backendId, baseSession, tileSize)
                 val inputName = current.inputNames.first()
                 inputBuf.rewind()
                 current.run(mapOf(inputName to cachedTensor)).use { results ->
@@ -1435,6 +1436,10 @@ class OnnxAiInferenceEngine(private val context: Context) {
         }
         if (dncnnResidualF == null) {
             dncnnResidualF = Mat(dncnnTileSize, dncnnTileSize, CvType.CV_32FC1)
+            val gpuByteBuf = ByteBuffer.allocateDirect(dncnnTilePixels * 4).order(ByteOrder.nativeOrder())
+            dncnnGpuResByteBuf = gpuByteBuf
+            dncnnGpuResFloatBuf = gpuByteBuf.asFloatBuffer()
+            dncnnGpuResMat = Mat(dncnnTileSize, dncnnTileSize, CvType.CV_32FC1, gpuByteBuf)
             dncnnResQ4Mat256 = Mat(dncnnTileSize, dncnnTileSize, CvType.CV_16SC1)
         }
     }
@@ -1660,9 +1665,6 @@ class OnnxAiInferenceEngine(private val context: Context) {
 
     fun releaseWorkBuffers() {
         srTileCache.reset()
-        if (yuNetRunnerLazy.isInitialized()) {
-            yuNetRunner.releaseWorkBuffers()
-        }
 
         tilePrepExecutor?.shutdownNow()
         tilePrepExecutor = null
@@ -1698,6 +1700,9 @@ class OnnxAiInferenceEngine(private val context: Context) {
         dncnnAsyncBgrSmall?.release(); dncnnAsyncBgrSmall = null
         dncnnAsyncGrayTmp?.release(); dncnnAsyncGrayTmp = null
         dncnnResidualF?.release(); dncnnResidualF = null
+        dncnnGpuResMat?.release(); dncnnGpuResMat = null
+        dncnnGpuResByteBuf = null
+        dncnnGpuResFloatBuf = null
         dncnnResQ4Mat256?.release(); dncnnResQ4Mat256 = null
         dncnnResQ4Up?.release(); dncnnResQ4Up = null
         dncnnYQ4Mat?.release(); dncnnYQ4Mat = null
@@ -1732,14 +1737,6 @@ class OnnxAiInferenceEngine(private val context: Context) {
         invWeightThreeMat?.release(); invWeightThreeMat = null
         weightClampFloorMat?.release(); weightClampFloorMat = null
         outRgb8u?.release(); outRgb8u = null
-
-        faceSrFloatMat?.release(); faceSrFloatMat = null
-        faceMaskTemplate128?.release(); faceMaskTemplate128 = null
-        faceMaskScaledSingle?.release(); faceMaskScaledSingle = null
-        faceMask3C?.release(); faceMask3C = null
-        faceDstSubF?.release(); faceDstSubF = null
-        faceSrWeightedF?.release(); faceSrWeightedF = null
-        faceBlendF?.release(); faceBlendF = null
 
         lwBlurMat?.release(); lwBlurMat = null
         lwDetailMat?.release(); lwDetailMat = null
@@ -1777,15 +1774,15 @@ class OnnxAiInferenceEngine(private val context: Context) {
     }
 
     private fun closeModelSessionsOnly() {
+        runCatching { sizedSrSession?.close() }
+        sizedSrSession = null
+        sizedSrSessionKey = ""
         srRankedSessions.forEach { runCatching { it.second.close() } }
         dncnnRankedSessions.forEach { runCatching { it.second.close() } }
         srRankedSessions = emptyList()
         dncnnRankedSessions = emptyList()
         srActiveIndex = 0
         dncnnActiveIndex = 0
-        if (yuNetRunnerLazy.isInitialized()) {
-            yuNetRunner.close()
-        }
     }
 
     fun close() {

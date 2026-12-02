@@ -7,9 +7,9 @@ MPL-2.0 Eigen source-code availability notice.
 TABLE OF CONTENTS
 1. Apache License, Version 2.0
 2. Apache License v2.0 with LLVM Exceptions + Legacy UIUC/NCSA & MIT (libc++_shared.so)
-3. MIT License (DnCNN, YuNet opencv_zoo, ONNX Runtime, Checker Framework, Animal Sniffer,
+3. MIT License (DnCNN, ONNX Runtime, Checker Framework, Animal Sniffer,
    nlohmann/json, SafeInt, Microsoft GSL, HowardHinnant/date)
-4. BSD 3-Clause Licenses (Real-ESRGAN, YuNet libfacedetection.train, Protocol Buffers,
+4. BSD 3-Clause Licenses (Real-ESRGAN, Protocol Buffers,
    RE2, XNNPACK, NVIDIA Carotene, libwebp, OpenEXR, Intel ITT [BSD-3-Clause election],
    JSR-305)
 5. BSD 2-Clause Licenses (OpenJPEG 2.5.3, pytorch/cpuinfo)
@@ -30,7 +30,7 @@ OpenCV (4.12.0), Google Guava (33.3.1-android), failureaccess, error_prone_annot
 j2objc-annotations, JSpecify, Kotlin stdlib/coroutines/serialization, JetBrains
 Annotations, OpenCV 3rdparty (Arm KleidiCV 0.5.0, oneTBB v2022.1, FlatBuffers 23.5.9,
 ADE v0.1.2e, Android NDK cpufeatures), ONNX Runtime 3rdparty (ONNX, abseil-cpp,
-FlatBuffers, google/nsync), libandroidx.graphics.path.so, YuNet opencv_zoo root, and
+FlatBuffers, google/nsync), libandroidx.graphics.path.so, and
 Google AAR Apache-2.0 embedded notices.
 
                                  Apache License
@@ -306,7 +306,6 @@ THE SOFTWARE.
 ================================================================================
 Applies to:
 - KAIR / DnCNN (dncnn.onnx) — Copyright (c) 2019 Kai Zhang
-- YuNet (face_detection_yunet_2023mar.onnx) — Copyright (c) 2020 Shiqi Yu
 - Microsoft ONNX Runtime (1.20.0) — Copyright (c) Microsoft Corporation
 - Checker Framework (3.43.0) — Copyright 2004-present by the Checker Framework developers
 - Animal Sniffer — Copyright (c) 2008 Kohsuke Kawaguchi and codehaus.org
@@ -370,37 +369,8 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4.2 YuNet Training Repository (ShiqiYu/libfacedetection.train)
---------------------------------------------------------------------------------
-Copyright (c) 2022-2026, Shiqi Yu
-All rights reserved.
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-4.3 Protocol Buffers (protobuf — inside libonnxruntime.so, libopencv_java4.so, Google AARs)
+4.2 Protocol Buffers (protobuf — inside libonnxruntime.so, libopencv_java4.so, Google AARs)
 --------------------------------------------------------------------------------
 Copyright 2008 Google Inc.  All rights reserved.
 
@@ -430,7 +400,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4.4 Google RE2 (inside libonnxruntime.so)
+4.3 Google RE2 (inside libonnxruntime.so)
 --------------------------------------------------------------------------------
 Copyright (c) 2009 The RE2 Authors. All rights reserved.
 
@@ -460,7 +430,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4.5 google/XNNPACK (inside libonnxruntime.so)
+4.4 google/XNNPACK (inside libonnxruntime.so)
 --------------------------------------------------------------------------------
 Copyright (c) Facebook, Inc. and its affiliates. All rights reserved.
 Copyright 2019 Google LLC
@@ -490,7 +460,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4.6 NVIDIA Carotene (opencv/hal/carotene inside libopencv_java4.so)
+4.5 NVIDIA Carotene (opencv/hal/carotene inside libopencv_java4.so)
 --------------------------------------------------------------------------------
 Copyright (C) 2014-2015, NVIDIA Corporation, all rights reserved.
 Third party copyrights are property of their respective owners.
@@ -520,7 +490,7 @@ and on any theory of liability, whether in contract, strict liability,
 or tort (including negligence or otherwise) arising in any way out of
 the use of this software, even if advised of the possibility of such damage.
 
-4.7 libwebp (inside libopencv_java4.so)
+4.6 libwebp (inside libopencv_java4.so)
 --------------------------------------------------------------------------------
 Copyright (c) 2010, Google Inc. All rights reserved.
 
@@ -552,7 +522,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4.8 OpenEXR / IlmImf 2.3.0 (inside libopencv_java4.so)
+4.7 OpenEXR / IlmImf 2.3.0 (inside libopencv_java4.so)
 --------------------------------------------------------------------------------
 Copyright (c) 2006, Industrial Light & Magic, a division of Lucasfilm
 Entertainment Company Ltd.  Portions contributed and copyright held by
@@ -586,7 +556,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-4.9 Intel ITT API (3rdparty/ittnotify 3.25.4 inside libopencv_java4.so — BSD-3-Clause Elected)
+4.8 Intel ITT API (3rdparty/ittnotify 3.25.4 inside libopencv_java4.so — BSD-3-Clause Elected)
 --------------------------------------------------------------------------------
 Copyright (C) 2005-2019 Intel Corporation
 
@@ -617,7 +587,7 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
-4.10 JSR 305 (com.google.code.findbugs:jsr305:3.0.2)
+4.9 JSR 305 (com.google.code.findbugs:jsr305:3.0.2)
 --------------------------------------------------------------------------------
 Copyright (c) 2007-2009, JSR305 expert group
 All rights reserved.

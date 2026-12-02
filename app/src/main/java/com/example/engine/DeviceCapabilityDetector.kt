@@ -69,7 +69,7 @@ class DeviceCapabilityDetector(private val context: Context) {
         val ramScore = ((totalRamMb.coerceIn(2048L, 12288L) - 2048L) * 38f / 10240f)
         val cpuScore = ((cpuTopology.bigCoreCount.coerceIn(1, 6) - 1) * 24f / 5f)
         val gpuScore = when {
-            probeSnapshot.qnnGpuAvailable || probeSnapshot.vulkanComputeSupported -> 23f
+            probeSnapshot.vulkanComputeSupported -> 23f
             probeSnapshot.vulkanSupported || probeSnapshot.openClSupported -> 18f
             probeSnapshot.openGlEsMajor >= 3 -> 11f
             else -> 0f
@@ -134,7 +134,6 @@ class DeviceCapabilityDetector(private val context: Context) {
             processingCapacityScore = capacityScore,
             vulkanComputeSupported = probeSnapshot.vulkanComputeSupported,
             openClSupported = probeSnapshot.openClSupported,
-            qnnSupported = probeSnapshot.qnnHtpAvailable || probeSnapshot.qnnGpuAvailable,
             cpuTopology = cpuTopology,
             hardwareProbeSnapshot = probeSnapshot
         )
@@ -177,7 +176,7 @@ class DeviceCapabilityDetector(private val context: Context) {
         val openGlMajor = ((configInfo?.reqGlEsVersion ?: 0x30000) ushr 16).coerceAtLeast(2)
 
         val (openClPresent, openClSource) = detectOpenClDriver()
-        val (isQualcomm, qnnHtp, qnnGpu, qnnLabel) = detectQualcommQnnDrivers()
+        val isQualcomm = detectIsQualcommSoc()
 
         val nnapiSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
         val (nnapiGpu, nnapiNpu, nnapiSummary) = classifyNnapiExpectation(
@@ -199,9 +198,6 @@ class DeviceCapabilityDetector(private val context: Context) {
             nnapiNpuDetected = nnapiNpu,
             nnapiDriversSummary = nnapiSummary,
             isQualcommSoc = isQualcomm,
-            qnnHtpAvailable = qnnHtp,
-            qnnGpuAvailable = qnnGpu,
-            qnnStatusLabel = qnnLabel,
             cpuTopology = cpuTopology
         )
     }
@@ -262,14 +258,7 @@ class DeviceCapabilityDetector(private val context: Context) {
         return false to "Not found"
     }
 
-    private data class QnnProbeResult(
-        val isQualcomm: Boolean,
-        val htpAvailable: Boolean,
-        val gpuAvailable: Boolean,
-        val label: String
-    )
-
-    private fun detectQualcommQnnDrivers(): QnnProbeResult {
+    private fun detectIsQualcommSoc(): Boolean {
         val socMfg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { Build.SOC_MANUFACTURER.orEmpty() }.getOrDefault("")
         } else {
@@ -281,39 +270,11 @@ class DeviceCapabilityDetector(private val context: Context) {
             ""
         }
         val hwStr = "${Build.HARDWARE} ${Build.BOARD} $socMfg $socModel".lowercase()
-        val isQcom = hwStr.contains("qcom") || hwStr.contains("qualcomm") || hwStr.contains("snapdragon") || hwStr.contains("sm8") || hwStr.contains("sm7")
-
-        val nativeLibDir = runCatching { context.applicationInfo?.nativeLibraryDir }.getOrNull().orEmpty()
-        val htpPaths = buildList {
-            if (nativeLibDir.isNotBlank()) add("$nativeLibDir/libQnnHtp.so")
-            add("/vendor/lib64/libQnnHtp.so")
-            add("/system/vendor/lib64/libQnnHtp.so")
-        }
-        val gpuPaths = buildList {
-            if (nativeLibDir.isNotBlank()) add("$nativeLibDir/libQnnGpu.so")
-            add("/vendor/lib64/libQnnGpu.so")
-            add("/system/vendor/lib64/libQnnGpu.so")
-        }
-        val hasHtp = htpPaths.any { runCatching { File(it).exists() }.getOrDefault(false) }
-        val hasGpu = gpuPaths.any { runCatching { File(it).exists() }.getOrDefault(false) }
-        val ortHasQnn = runCatching {
-            ai.onnxruntime.OrtEnvironment.getAvailableProviders().any { it.name.contains("QNN", ignoreCase = true) }
-        }.getOrDefault(false)
-
-        val label = when {
-            ortHasQnn && hasHtp && hasGpu -> "QNN HTP NPU + GPU Ready"
-            ortHasQnn && hasHtp -> "QNN HTP NPU Ready"
-            ortHasQnn && hasGpu -> "QNN GPU Ready"
-            isQcom && (hasHtp || hasGpu) -> "Snapdragon Vendor QNN Libs"
-            isQcom -> "Snapdragon (NNAPI Fallback)"
-            else -> "Non-Qualcomm SoC"
-        }
-        return QnnProbeResult(
-            isQualcomm = isQcom,
-            htpAvailable = ortHasQnn && hasHtp,
-            gpuAvailable = ortHasQnn && hasGpu,
-            label = label
-        )
+        return hwStr.contains("qcom") ||
+            hwStr.contains("qualcomm") ||
+            hwStr.contains("snapdragon") ||
+            hwStr.contains("sm8") ||
+            hwStr.contains("sm7")
     }
 
     private fun classifyNnapiExpectation(

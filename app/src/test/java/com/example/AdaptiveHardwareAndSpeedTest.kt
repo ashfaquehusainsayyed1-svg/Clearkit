@@ -1,11 +1,11 @@
 package com.example
 
 import com.example.engine.AdaptiveHardwareSelector
+import com.example.engine.DnCnnAsyncPolicy
 import com.example.engine.EngineDiagnosticsLogger
 import com.example.engine.FastYuvCopyMath
 import com.example.engine.TemporalReusePolicy
 import com.example.engine.YuvFastLayout
-import com.example.engine.YuNetDecoder
 import com.example.model.AcceleratorKind
 import com.example.model.AdaptiveHardwareProfile
 import com.example.model.BackendCandidateId
@@ -25,7 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.nio.ByteBuffer
-import kotlin.math.ceil
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -43,9 +42,9 @@ class AdaptiveHardwareAndSpeedTest {
                 numericalParityOk = true
             ),
             ModelBackendBenchmark(
-                backendId = BackendCandidateId.QNN_HTP,
+                backendId = BackendCandidateId.NNAPI_NPU,
                 kind = AcceleratorKind.NPU,
-                displayLabel = "Qualcomm QNN HTP NPU",
+                displayLabel = "NNAPI NPU",
                 medianLatencyMs = 24L,
                 verifiedFullOffload = true,
                 numericalParityOk = true
@@ -62,7 +61,7 @@ class AdaptiveHardwareAndSpeedTest {
         )
 
         val plan = AdaptiveHardwareSelector.selectPlanForModel(ModelKind.REAL_ESRGAN, evaluated)
-        assertEquals(BackendCandidateId.QNN_HTP, plan.selectedBackend)
+        assertEquals(BackendCandidateId.NNAPI_NPU, plan.selectedBackend)
         assertEquals(AcceleratorKind.NPU, plan.selectedKind)
         assertEquals(24L, plan.measuredLatencyMs)
         assertEquals(BackendCandidateId.ORT_XNNPACK_ALL, plan.fallbackChain.last())
@@ -136,11 +135,11 @@ class AdaptiveHardwareAndSpeedTest {
             )
         )
 
-        val plan = AdaptiveHardwareSelector.selectPlanForModel(ModelKind.FACE_YUNET, evaluated)
+        val plan = AdaptiveHardwareSelector.selectPlanForModel(ModelKind.REAL_ESRGAN, evaluated)
         assertEquals(BackendCandidateId.ORT_XNNPACK_BIG, plan.selectedBackend)
         assertEquals(AcceleratorKind.CPU, plan.selectedKind)
         assertFalse(plan.fallbackChain.contains(BackendCandidateId.NNAPI_GPU))
-        assertEquals(BackendCandidateId.OPENCV_CPU, plan.fallbackChain.last())
+        assertEquals(BackendCandidateId.ORT_XNNPACK_ALL, plan.fallbackChain.last())
     }
 
     @Test
@@ -167,9 +166,6 @@ class AdaptiveHardwareAndSpeedTest {
             nnapiNpuDetected = true,
             nnapiDriversSummary = "GPU Delegate + NPU/DSP Accelerator",
             isQualcommSoc = true,
-            qnnHtpAvailable = false,
-            qnnGpuAvailable = false,
-            qnnStatusLabel = "Snapdragon Vendor QNN Libs",
             cpuTopology = topology
         )
 
@@ -181,10 +177,6 @@ class AdaptiveHardwareAndSpeedTest {
             ModelKind.DNCNN,
             listOf(ModelBackendBenchmark(BackendCandidateId.NNAPI_NPU, AcceleratorKind.NPU, "NNAPI NPU", 0, 14L, true, true))
         )
-        val fcPlan = AdaptiveHardwareSelector.selectPlanForModel(
-            ModelKind.FACE_YUNET,
-            listOf(ModelBackendBenchmark(BackendCandidateId.OPENCV_CPU, AcceleratorKind.CPU, "OpenCV SIMD CPU", 0, 8L, true, true))
-        )
 
         val profile = AdaptiveHardwareProfile(
             deviceFingerprint = "fp-1",
@@ -193,12 +185,11 @@ class AdaptiveHardwareAndSpeedTest {
             probeSnapshot = snapshot,
             plans = mapOf(
                 ModelKind.REAL_ESRGAN to srPlan,
-                ModelKind.DNCNN to dnPlan,
-                ModelKind.FACE_YUNET to fcPlan
+                ModelKind.DNCNN to dnPlan
             ),
             benchmarkedAtEpochMs = 123456L
         )
-        assertEquals("SR:GPU • DN:NPU • Face:CPU", profile.compactSummaryPill())
+        assertEquals("SR:GPU • DN:NPU", profile.compactSummaryPill())
 
         val json = AdaptiveHardwareSelector.serializeProfile(profile)
         val restored = AdaptiveHardwareSelector.deserializeProfileIfValid(json, "fp-1", 10L, "sig-v1")
@@ -206,7 +197,6 @@ class AdaptiveHardwareAndSpeedTest {
         assertTrue(restored!!.fromCache)
         assertEquals(AcceleratorKind.GPU, restored.plans[ModelKind.REAL_ESRGAN]?.selectedKind)
         assertEquals(AcceleratorKind.NPU, restored.plans[ModelKind.DNCNN]?.selectedKind)
-        assertEquals(AcceleratorKind.CPU, restored.plans[ModelKind.FACE_YUNET]?.selectedKind)
 
         // Invalidation checks
         assertNull(AdaptiveHardwareSelector.deserializeProfileIfValid(json, "fp-other", 10L, "sig-v1"))
@@ -228,7 +218,7 @@ class AdaptiveHardwareAndSpeedTest {
     }
 
     @Test
-    fun `temporal reuse policy enforces max consecutive reuses, scene cut resets, and keyframe face schedule`() {
+    fun `temporal reuse policy enforces max consecutive reuses and scene cut resets`() {
         val base = byteArrayOf(10, 20, 30, 40)
         val same = byteArrayOf(10, 21, 30, 40)
         val moved = byteArrayOf(80, 90, 110, 120)
@@ -243,54 +233,15 @@ class AdaptiveHardwareAndSpeedTest {
 
         assertTrue(TemporalReusePolicy.shouldReuseDuplicateFrame(0.3f, 0, hasCachedFrame = true))
         assertFalse(TemporalReusePolicy.shouldReuseDuplicateFrame(0.3f, 3, hasCachedFrame = true))
-
-        assertTrue(TemporalReusePolicy.shouldRunFullFaceDetection(0, 1.0f, true))
-        assertFalse(TemporalReusePolicy.shouldRunFullFaceDetection(1, 1.0f, true))
-        assertFalse(TemporalReusePolicy.shouldRunFullFaceDetection(6, 1.0f, true))
-        assertTrue(TemporalReusePolicy.shouldRunFullFaceDetection(12, 1.0f, true))
-        assertTrue("Scene cut must immediately refresh face boxes", TemporalReusePolicy.shouldRunFullFaceDetection(1, 12.0f, true))
     }
 
     @Test
-    fun `YuNet strided decoder extracts face bounding box and performs NMS`() {
-        val w = 320
-        val h = 320
-        val stride = 16
-        val cols = ceil(w.toDouble() / stride).toInt() // 20
-        val rows = ceil(h.toDouble() / stride).toInt() // 20
-        val count = cols * rows
-
-        val cls = FloatArray(count) { 0f }
-        val obj = FloatArray(count) { 0f }
-        val bbox = FloatArray(count * 4) { 0f }
-
-        // Place strong detection at cell (r=5, c=6) and weaker overlapping cell (r=5, c=6 -> next neighbor c=7)
-        val idx1 = 5 * cols + 6
-        cls[idx1] = 0.92f
-        obj[idx1] = 0.90f
-        bbox[idx1 * 4 + 0] = 0f
-        bbox[idx1 * 4 + 1] = 0f
-        bbox[idx1 * 4 + 2] = 1.6f // exp(1.6)*16 ~= 79px
-        bbox[idx1 * 4 + 3] = 1.8f
-
-        val idx2 = 5 * cols + 7
-        cls[idx2] = 0.70f
-        obj[idx2] = 0.72f
-        bbox[idx2 * 4 + 0] = -0.9f
-        bbox[idx2 * 4 + 1] = 0f
-        bbox[idx2 * 4 + 2] = 1.6f
-        bbox[idx2 * 4 + 3] = 1.8f
-
-        val decoded = YuNetDecoder.decodeStridedOutputs(
-            inputW = w,
-            inputH = h,
-            outputsByName = mapOf("cls_16" to cls, "obj_16" to obj, "bbox_16" to bbox),
-            scoreThreshold = 0.56f,
-            nmsThreshold = 0.30f
-        )
-        assertEquals("Overlapping weaker box should be suppressed by NMS", 1, decoded.size)
-        assertTrue(decoded[0].score > 0.85f)
-        assertTrue(decoded[0].width in 60f..100f)
+    fun `DnCnnAsyncPolicy disables prefetch only when both SR and DnCNN compete on CPU`() {
+        assertFalse(DnCnnAsyncPolicy.shouldUsePrefetch(willRunNeuralSr = true, srKind = AcceleratorKind.CPU, dncnnKind = AcceleratorKind.CPU))
+        assertTrue(DnCnnAsyncPolicy.shouldUsePrefetch(willRunNeuralSr = false, srKind = AcceleratorKind.CPU, dncnnKind = AcceleratorKind.CPU))
+        assertTrue(DnCnnAsyncPolicy.shouldUsePrefetch(willRunNeuralSr = true, srKind = AcceleratorKind.GPU, dncnnKind = AcceleratorKind.CPU))
+        assertTrue(DnCnnAsyncPolicy.shouldUsePrefetch(willRunNeuralSr = true, srKind = AcceleratorKind.CPU, dncnnKind = AcceleratorKind.NPU))
+        assertTrue(DnCnnAsyncPolicy.shouldUsePrefetch(willRunNeuralSr = true, srKind = AcceleratorKind.GPU, dncnnKind = AcceleratorKind.NPU))
     }
 
     @Test
@@ -343,6 +294,60 @@ class AdaptiveHardwareAndSpeedTest {
             dstOffset = 0
         )
         assertArrayEquals(byteArrayOf(10, 20, 30, 40, 50, 60, 70, 80), dst)
+
+        // Zero-copy direct buffer semi-planar UV parity
+        val dstDirect = ByteBuffer.allocateDirect(12)
+        FastYuvCopyMath.copySemiPlanarUvPlaneToDirectBuffer(
+            interleavedBuf = srcInterleaved,
+            cropLeftHalf = 0,
+            cropTopHalf = 0,
+            uvWidth = 2,
+            uvHeight = 2,
+            rowStride = 6,
+            dstBuf = dstDirect,
+            dstOffset = 4
+        )
+        val directOut = ByteArray(8)
+        dstDirect.position(4)
+        dstDirect.get(directOut)
+        assertArrayEquals(dst, directOut)
+
+        // Planar / strided pixelStride=2 copy parity between ByteArray and DirectBuffer paths
+        val srcPlanarStrided = ByteBuffer.wrap(
+            byteArrayOf(
+                11, 0, 22, 0, 33, 0, 99, 99,
+                44, 0, 55, 0, 66, 0, 99, 99
+            )
+        )
+        val planarArr = ByteArray(6)
+        FastYuvCopyMath.copyPlanarOrStridedPlane(
+            bufSource = srcPlanarStrided,
+            rowStride = 8,
+            pixelStride = 2,
+            cropLeft = 0,
+            cropTop = 0,
+            width = 3,
+            height = 2,
+            dst = planarArr,
+            dstOffset = 0
+        )
+        val planarDirectBuf = ByteBuffer.allocateDirect(6)
+        FastYuvCopyMath.copyPlanarOrStridedPlaneToDirectBuffer(
+            bufSource = srcPlanarStrided,
+            rowStride = 8,
+            pixelStride = 2,
+            cropLeft = 0,
+            cropTop = 0,
+            width = 3,
+            height = 2,
+            dstBuf = planarDirectBuf,
+            dstOffset = 0
+        )
+        val planarDirectOut = ByteArray(6)
+        planarDirectBuf.position(0)
+        planarDirectBuf.get(planarDirectOut)
+        assertArrayEquals(byteArrayOf(11, 22, 33, 44, 55, 66), planarArr)
+        assertArrayEquals(planarArr, planarDirectOut)
     }
 
     @Test
@@ -350,21 +355,21 @@ class AdaptiveHardwareAndSpeedTest {
         val logger = EngineDiagnosticsLogger()
         val report = logger.buildReport(
             totalMs = 4200L,
-            executionProvider = "SR:GPU • DN:NPU • Face:CPU",
-            benchmarkSummary = "SR=NNAPI GPU(28ms) | DN=QNN HTP NPU(14ms) | Face=OpenCV SIMD(9ms)",
-            codecUsed = "H.265 (Hardware)",
+            executionProvider = "SR:GPU • DN:NPU",
+            benchmarkSummary = "SR=NNAPI GPU(28ms) | DN=NNAPI NPU(14ms)",
+            codecUsed = "H.264 (Hardware)",
             initialTileSize = 256,
             finalTileSize = 256,
             framesProcessed = 60,
             recoveredFrames = 0,
             analysisReusedFromCache = true,
             upscaleScaleLabel = "2.0x",
-            perModelAccelerationSummary = "SR:GPU • DN:NPU • Face:CPU",
+            perModelAccelerationSummary = "SR:GPU • DN:NPU",
             staticTilesReused = 42,
             framesReusedDuplicate = 5,
             runtimeFallbacksCount = 1
         )
-        assertEquals("SR:GPU • DN:NPU • Face:CPU", report.perModelAccelerationSummary)
+        assertEquals("SR:GPU • DN:NPU", report.perModelAccelerationSummary)
         assertEquals(42, report.staticTilesReused)
         assertEquals(5, report.framesReusedDuplicate)
         assertEquals(1, report.runtimeFallbacksCount)

@@ -15,34 +15,29 @@ import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.CLAHE
 import org.opencv.imgproc.Imgproc
-import java.io.File
+import java.nio.FloatBuffer
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 data class FrameProcessResult(
-    val facesEnhanced: Int = 0,
     val usedAiDenoise: Boolean = false,
     val dncnnInferenceMs: Long = 0L,
     val usedAsyncDnCnnPrefetch: Boolean = false,
-    val faceAiMs: Long = 0L,
     val lightweightFallbackTriggered: Boolean = false,
     val fallbackReason: String? = null,
     val activeAccelerationLabel: String = "",
     val staticTilesReused: Int = 0,
     val usedDuplicateFrameReuse: Boolean = false,
-    val colorEnhanced: Boolean = true
+    val colorEnhanced: Boolean = true,
+    val renderedDirectToEncoderSurface: Boolean = false
 )
 
 class OpenCvFrameProcessor(
-    private val context: Context,
+    @Suppress("unused") private val context: Context,
     private val onnxEngine: OnnxAiInferenceEngine
 ) {
     private var openCvInitialized = false
-    private var faceDetectorPath: String? = null
-    private var prevFaceBoxes: List<Rect> = emptyList()
 
     // Dedicated Color & Smoothness sub-engines
     val colorEngine: ColorEnhancementEngine = ColorEnhancementEngine()
@@ -80,7 +75,6 @@ class OpenCvFrameProcessor(
     private var cachedSatKey: String = ""
 
     val isOpenCvReady: Boolean get() = openCvInitialized
-    val isFaceDetectorReady: Boolean get() = faceDetectorPath != null
 
     @Synchronized
     fun ensureInitialized(): Boolean {
@@ -89,37 +83,6 @@ class OpenCvFrameProcessor(
                 OpenCVLoader.initLocal()
             } catch (_: Throwable) {
                 false
-            }
-        }
-        if (openCvInitialized && faceDetectorPath == null) {
-            try {
-                val assetPath = "ai_models/face_enhancement/face_detection_yunet_2023mar.onnx"
-                val dest = File(context.filesDir, assetPath)
-                dest.parentFile?.mkdirs()
-                val expectedLen = runCatching {
-                    context.assets.openFd(assetPath).use { it.length }
-                }.getOrDefault(-1L)
-                if (!dest.exists() || dest.length() == 0L || (expectedLen > 0L && dest.length() != expectedLen)) {
-                    val tmp = File(dest.parentFile, "${dest.name}.tmp")
-                    if (tmp.exists()) tmp.delete()
-                    context.assets.open(assetPath).use { inp ->
-                        tmp.outputStream().use { out ->
-                            inp.copyTo(out)
-                            out.flush()
-                        }
-                    }
-                    if (tmp.exists() && tmp.length() > 0L) {
-                        if (dest.exists()) dest.delete()
-                        if (!tmp.renameTo(dest)) {
-                            tmp.copyTo(dest, overwrite = true)
-                            tmp.delete()
-                        }
-                    }
-                }
-                if (dest.exists() && dest.length() > 0L) {
-                    faceDetectorPath = dest.absolutePath
-                }
-            } catch (_: Throwable) {
             }
         }
         return openCvInitialized
@@ -132,7 +95,6 @@ class OpenCvFrameProcessor(
         workMatScratch?.release(); workMatScratch = null
         prevDenoisedFrame?.release(); prevDenoisedFrame = null
         prevLumaMean = null
-        prevFaceBoxes = emptyList()
         reusableRgbaMat?.release(); reusableRgbaMat = null
         ycrcbScratch?.release(); ycrcbScratch = null
         hsvScratch?.release(); hsvScratch = null
@@ -160,11 +122,9 @@ class OpenCvFrameProcessor(
 
     /**
      * Speed-first adaptive enhancement pipeline per frame:
-     * 0. Near-duplicate frame gate (ref-swapped zero-copy cache)
      * 1. Gated temporal motion-masked denoise (full neural mode only)
-     * 2. Fast YCrCb luma mastering (single-pass DnCNN / cached tone LUT; skips slow CLAHE/median on fast modes)
-     * 3. Keyframe-scheduled YuNet face detection (when enabled by SpeedBudgetGovernor)
-     * 4. Budget-governed Real-ESRGAN x4v3 (1-4 tiles) OR zero-conversion GLES 3.1 compute shader -> RGBA Bitmap
+     * 2. Single-pass DnCNN + Tone LUT / Chroma (CPU for SR inputs or GPU-residual fused into GLES shader)
+     * 3. Budget-governed Real-ESRGAN x4v3 (1-4 tiles) OR zero-conversion GLES 3.1 compute shader -> Bitmap/Encoder Surface
      */
     fun processFrame(
         srcBgr: Mat,
@@ -182,7 +142,9 @@ class OpenCvFrameProcessor(
         speedDecision: FrameSpeedDecision? = null,
         modeBudgetFrameMs: Long = AiSpeedPolicy.MAX_ACCEPTABLE_AI_FRAME_MS,
         prefetchedDnCnnToken: OnnxAiInferenceEngine.DnCnnPrefetchToken? = null,
-        onDnCnnStageComplete: () -> Unit = {}
+        onDnCnnStageComplete: () -> Unit = {},
+        encodeDirectToSurface: Boolean = false,
+        encoderPtsNs: Long = -1L
     ): FrameProcessResult {
         val fastGpuMode = forceLightweightFallback ||
             (speedDecision?.fastGpuMode == true) ||
@@ -193,12 +155,11 @@ class OpenCvFrameProcessor(
         var usedFallback = forceLightweightFallback || fastGpuMode
         var fallbackReason: String? = null
         var accelLabel = if (fastGpuMode && onnxEngine.isGlesGpuReady) "GLES 3.1 GPU Fast" else onnxEngine.providerLabel
-        var facesEnhanced = 0
         var usedAiDenoise = false
         var usedAsyncDnCnnHit = false
         var dncnnMs = 0L
-        var faceAiMs = 0L
         var staticTilesReused = 0
+        var renderedDirectToSurface = false
 
         // 0. Measure thumbnail frame MAD for scene-cut gating & face keyframing.
         // Duplicate-frame whole-frame reuse is disabled so DnCNN processes 100% of frames independently (zero skipping).
@@ -243,62 +204,60 @@ class OpenCvFrameProcessor(
                 }
             }
 
-            // 2. Single-Pass Fused YCrCb Mastering: White Balance + Mandatory Every-Frame DnCNN (Y) + Tone LUT (Y) + Skin-Protected Vibrance (Cr/Cb)
+            // 2. Single-Pass Fused YCrCb Mastering or GPU Compute DnCNN Residual Offload
             val allowDnCnnNow = params.useAiDenoise && onnxEngine.isDncnnReady && (speedDecision?.allowDnCnn ?: true)
-            if (!useSinglePassGpuColorShader) {
-                colorEngine.applyWhiteBalanceBgr(activeMat, params)
-            }
-            val ycrcbOutcome = applyFusedYCrCbMastering(
-                bgr = activeMat,
-                params = params,
-                isSceneCut = isSceneCut,
-                allowDnCnn = allowDnCnnNow,
-                runHeavyFilters = runHeavyCpuPreFilters,
-                skipToneLutForGpuShader = useSinglePassGpuColorShader,
-                applyChromaInPass = !useSinglePassGpuColorShader,
-                frameIndex = frameIndex,
-                prefetchedDnCnnToken = prefetchedDnCnnToken,
-                onDnCnnStageComplete = onDnCnnStageComplete,
-                logger = logger
-            )
-            usedAiDenoise = ycrcbOutcome.appliedDnCnn
-            dncnnMs = ycrcbOutcome.dncnnMs
-            usedAsyncDnCnnHit = ycrcbOutcome.usedAsyncPrefetchHit
+            val offloadDnCnnToGpu = useSinglePassGpuColorShader &&
+                !shouldRunNeuralSr &&
+                !runHeavyCpuPreFilters &&
+                allowDnCnnNow &&
+                activeMat.cols() > 256 &&
+                activeMat.rows() > 256
 
-            // 4. Keyframe-Scheduled Adaptive Face AI Detection (gated cleanly by SpeedBudgetGovernor)
-            val allowFaceDet = !fastGpuMode && (speedDecision?.allowFaceDetect ?: true)
-            val stabilizedFaces = if (allowFaceDet) {
-                val runFaceDetNow = TemporalReusePolicy.shouldRunFullFaceDetection(
+            var dncnnResFloatBuf: FloatBuffer? = null
+            var dncnnGrainBlend = 0f
+
+            if (offloadDnCnnToGpu) {
+                val gpuDnCnn = onnxEngine.computeDnCnnNormalizedResidual256(
+                    srcBgr = activeMat,
+                    strength = params.dncnnStrength,
                     frameIndex = frameIndex,
-                    frameMad = frameMad,
-                    hasPreviousBoxes = prevFaceBoxes.isNotEmpty()
+                    prefetchedToken = prefetchedDnCnnToken,
+                    logger = logger
                 )
-                if (runFaceDetNow) {
-                    val td0 = System.currentTimeMillis()
-                    val rawFaces = onnxEngine.yuNetRunner.detectFaces(activeMat, logger)
-                    faceAiMs += (System.currentTimeMillis() - td0)
-                    val smoothed = smoothFaceBoxes(
-                        if (isSceneCut) emptyList() else prevFaceBoxes,
-                        rawFaces,
-                        activeMat.cols(),
-                        activeMat.rows()
-                    )
-                    prevFaceBoxes = smoothed
-                    smoothed
-                } else {
-                    prevFaceBoxes
-                }
+                onDnCnnStageComplete()
+                usedAiDenoise = gpuDnCnn.applied
+                dncnnMs = gpuDnCnn.dncnnMs
+                usedAsyncDnCnnHit = gpuDnCnn.usedAsyncPrefetchHit
+                dncnnResFloatBuf = gpuDnCnn.residualFloatBuf
+                dncnnGrainBlend = gpuDnCnn.grainSigmaBlend
             } else {
-                emptyList()
+                if (!useSinglePassGpuColorShader) {
+                    colorEngine.applyWhiteBalanceBgr(activeMat, params)
+                }
+                val ycrcbOutcome = applyFusedYCrCbMastering(
+                    bgr = activeMat,
+                    params = params,
+                    isSceneCut = isSceneCut,
+                    allowDnCnn = allowDnCnnNow,
+                    runHeavyFilters = runHeavyCpuPreFilters,
+                    skipToneLutForGpuShader = useSinglePassGpuColorShader,
+                    applyChromaInPass = !useSinglePassGpuColorShader,
+                    frameIndex = frameIndex,
+                    prefetchedDnCnnToken = prefetchedDnCnnToken,
+                    onDnCnnStageComplete = onDnCnnStageComplete,
+                    logger = logger
+                )
+                usedAiDenoise = ycrcbOutcome.appliedDnCnn
+                dncnnMs = ycrcbOutcome.dncnnMs
+                usedAsyncDnCnnHit = ycrcbOutcome.usedAsyncPrefetchHit
             }
-            facesEnhanced = stabilizedFaces.size
 
-            // 5. Real-ESRGAN x4v3 Neural SR (with Frequency-Aware Detail Fusion + Deblur) vs Ultra-Fast Resize + GLES 3.1 Compute Shader
+            // 3. Real-ESRGAN x4v3 Neural SR (with Frequency-Aware Detail Fusion + Deblur) vs Ultra-Fast Resize + GLES 3.1 Compute Shader
+            var srOutputIsRgb = false
             if (shouldRunNeuralSr) {
                 val tAi0 = System.currentTimeMillis()
                 val activeTileSize = speedDecision?.tileSizeForFrame ?: tileSizeOverride ?: outDims.aiTileSize
                 val activeTilesCap = (speedDecision?.maxTilesForFrame ?: outDims.tilesPerFrame).coerceIn(1, 4)
-                val facesForSr = if (speedDecision?.allowFaceSr == false) emptyList() else stabilizedFaces
                 val outcome = onnxEngine.enhanceBgrWithPresetTiles(
                     srcBgr = activeMat,
                     outW = outDims.width,
@@ -312,20 +271,19 @@ class OpenCvFrameProcessor(
                     deblurStrength = params.deblurStrength,
                     aiSharpening = params.aiSharpening,
                     fallbackSharpnessBoost = params.sharpnessAmount,
-                    faces = facesForSr,
-                    faceEnhanceStrength = params.faceEnhanceStrength,
                     isSceneCut = isSceneCut,
                     modeBudgetFrameMs = modeBudgetFrameMs,
                     applyCpuPostSharpen = !usePostSrGpuShader,
+                    preferRgbOutput = usePostSrGpuShader,
                     isCancelled = isCancelled,
                     logger = logger,
                     onTileProgress = onUpscaleTileProgress
                 )
                 logger?.aiInferenceMs?.addAndGet(System.currentTimeMillis() - tAi0)
-                faceAiMs += outcome.faceAiMs
                 staticTilesReused = outcome.staticTilesReused
                 usedFallback = outcome.usedLightweightFallback
                 fallbackReason = outcome.fallbackReason
+                srOutputIsRgb = outcome.outputIsRgb
                 accelLabel = if (usePostSrGpuShader && !outcome.usedLightweightFallback) {
                     "${outcome.activeAccelerationLabel} + GLES 3.1"
                 } else {
@@ -382,9 +340,10 @@ class OpenCvFrameProcessor(
                     reusableRgbaMat?.release()
                     reusableRgbaMat = it
                 }
-            Imgproc.cvtColor(activeMat, rgbaMat, Imgproc.COLOR_BGR2RGBA)
+            val cvtToRgbaCode = if (srOutputIsRgb) Imgproc.COLOR_RGB2RGBA else Imgproc.COLOR_BGR2RGBA
+            Imgproc.cvtColor(activeMat, rgbaMat, cvtToRgbaCode)
 
-            // Zero-conversion GPU compute pass directly on RGBA Mat (Luma-CAS + Sobel Edge + WB + Filmic S-Curve + Dehaze + Vibrance)
+            // Zero-conversion GPU compute pass directly on RGBA Mat (DnCNN residual + Luma-CAS + Sobel Edge + WB + Filmic S-Curve + Dehaze + Vibrance)
             if (useSinglePassGpuColorShader) {
                 val sharpness = if (usePostSrGpuShader) {
                     (params.deblurStrength * 0.22f + params.aiSharpening * 0.28f + params.sharpnessAmount * 0.35f)
@@ -393,6 +352,7 @@ class OpenCvFrameProcessor(
                     (params.sharpnessAmount + params.deblurStrength * 0.25f)
                         .coerceIn(0.12f, 0.56f)
                 }
+                val canDirectSurface = encodeDirectToSurface && onnxEngine.gpuProcessor.hasAttachedEncoderSurface
                 val gpuOk = onnxEngine.gpuProcessor.enhanceRgbaInPlace(
                     rgba = rgbaMat,
                     sharpness = sharpness,
@@ -409,20 +369,53 @@ class OpenCvFrameProcessor(
                     whitesGain = params.whitesGain,
                     blacksCrush = params.blacksCrush,
                     gamma = params.gamma,
-                    brilliance = params.brillianceStrength
+                    brilliance = params.brillianceStrength,
+                    dncnnResFloatBuf = dncnnResFloatBuf,
+                    dncnnGrainBlend = dncnnGrainBlend,
+                    renderToEncoderSurface = canDirectSurface,
+                    encoderPtsNs = encoderPtsNs
                 )
                 shaderHandledInPlace = gpuOk
+                if (gpuOk && canDirectSurface) {
+                    renderedDirectToSurface = true
+                }
                 if (!gpuOk) {
+                    if (canDirectSurface) {
+                        onnxEngine.gpuProcessor.detachEncoderSurface()
+                    }
+                    if (srOutputIsRgb) {
+                        Imgproc.cvtColor(activeMat, activeMat, Imgproc.COLOR_RGB2BGR)
+                    }
                     // CPU safety fallback if GLES failed mid-frame
+                    if (offloadDnCnnToGpu) {
+                        val fbYcrcb = applyFusedYCrCbMastering(
+                            bgr = activeMat,
+                            params = params,
+                            isSceneCut = isSceneCut,
+                            allowDnCnn = allowDnCnnNow,
+                            runHeavyFilters = false,
+                            skipToneLutForGpuShader = false,
+                            applyChromaInPass = true,
+                            frameIndex = frameIndex,
+                            prefetchedDnCnnToken = null,
+                            onDnCnnStageComplete = {},
+                            logger = logger
+                        )
+                        usedAiDenoise = fbYcrcb.appliedDnCnn
+                    }
                     colorEngine.applyFastColorEnhancementBgr(activeMat, params, applyToneLut = true)
                     val fallbackCpuSharp = (params.sharpnessAmount + params.edgeEnhancementAmount * 0.35f + params.deblurStrength * 0.22f)
                         .coerceIn(0.08f, 0.42f)
                     applyFastUnsharpMask(activeMat, fallbackCpuSharp)
                     Imgproc.cvtColor(activeMat, rgbaMat, Imgproc.COLOR_BGR2RGBA)
                 }
+            } else if (encodeDirectToSurface && onnxEngine.gpuProcessor.hasAttachedEncoderSurface) {
+                onnxEngine.gpuProcessor.detachEncoderSurface()
             }
 
-            Utils.matToBitmap(rgbaMat, reusableOutBitmap)
+            if (!renderedDirectToSurface) {
+                Utils.matToBitmap(rgbaMat, reusableOutBitmap)
+            }
 
             // Zero-copy buffer swap instead of cloning/copying 4K RGBA bytes every frame
             val oldPrev = prevEnhancedRgbaMat
@@ -433,17 +426,16 @@ class OpenCvFrameProcessor(
         }
 
         return FrameProcessResult(
-            facesEnhanced = facesEnhanced,
             usedAiDenoise = usedAiDenoise,
             dncnnInferenceMs = dncnnMs,
             usedAsyncDnCnnPrefetch = usedAsyncDnCnnHit,
-            faceAiMs = faceAiMs,
             lightweightFallbackTriggered = usedFallback,
             fallbackReason = fallbackReason,
             activeAccelerationLabel = accelLabel,
             staticTilesReused = staticTilesReused,
             usedDuplicateFrameReuse = false,
-            colorEnhanced = true
+            colorEnhanced = true,
+            renderedDirectToEncoderSurface = renderedDirectToSurface
         )
     }
 
@@ -688,49 +680,6 @@ class OpenCvFrameProcessor(
     }
 
     companion object {
-        fun smoothFaceBoxes(
-            prev: List<Rect>,
-            curr: List<Rect>,
-            frameW: Int,
-            frameH: Int
-        ): List<Rect> {
-            if (prev.isEmpty() || curr.isEmpty()) return curr
-            val alpha = 0.65f
-            return curr.map { box ->
-                var bestMatch: Rect? = null
-                var bestIou = 0.25f
-                for (p in prev) {
-                    val iou = rectIou(p, box)
-                    if (iou > bestIou) {
-                        bestIou = iou
-                        bestMatch = p
-                    }
-                }
-                if (bestMatch == null) {
-                    box
-                } else {
-                    val sx = (bestMatch.x * (1f - alpha) + box.x * alpha).roundToInt().coerceIn(0, frameW - 2)
-                    val sy = (bestMatch.y * (1f - alpha) + box.y * alpha).roundToInt().coerceIn(0, frameH - 2)
-                    val sw = (bestMatch.width * (1f - alpha) + box.width * alpha).roundToInt().coerceIn(8, frameW - sx)
-                    val sh = (bestMatch.height * (1f - alpha) + box.height * alpha).roundToInt().coerceIn(8, frameH - sy)
-                    Rect(sx, sy, sw, sh)
-                }
-            }
-        }
-
-        private fun rectIou(a: Rect, b: Rect): Float {
-            val ix0 = max(a.x, b.x)
-            val iy0 = max(a.y, b.y)
-            val ix1 = min(a.x + a.width, b.x + b.width)
-            val iy1 = min(a.y + a.height, b.y + b.height)
-            val iw = (ix1 - ix0).coerceAtLeast(0)
-            val ih = (iy1 - iy0).coerceAtLeast(0)
-            val inter = (iw * ih).toFloat()
-            if (inter <= 0f) return 0f
-            val union = (a.width * a.height + b.width * b.height - inter).coerceAtLeast(1f)
-            return inter / union
-        }
-
         fun buildToneLutArray(params: AdaptiveAdjustmentParams): ByteArray {
             val lutData = ByteArray(256)
             var prevOut = 0

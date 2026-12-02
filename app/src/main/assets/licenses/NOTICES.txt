@@ -48,15 +48,6 @@ C. Intel ITT API Dual-License Election (ittnotify 3.25.4 in OpenCV 4.12.0):
   Repository: https://github.com/cszn/KAIR
   License: MIT License (see LICENSE-DNCNN.txt)
 
-- YuNet Face Detection (2023mar)
-  File: app/src/main/assets/ai_models/face_enhancement/face_detection_yunet_2023mar.onnx
-  SHA-256: 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
-  Copyright (c) 2020 Shiqi Yu (opencv_zoo); Copyright (c) 2022-2026, Shiqi Yu (libfacedetection.train)
-  Contributors: Shiqi Yu, Wei Wu, Hanyang Peng
-  Repositories: https://github.com/opencv/opencv_zoo , https://github.com/ShiqiYu/libfacedetection.train
-  License: MIT License (model) / Apache-2.0 (opencv_zoo repo) / BSD 3-Clause (training code)
-  (see LICENSE-YUNET.txt)
-
 --------------------------------------------------------------------------------
 3. AI INFERENCE & IMAGE/VIDEO PROCESSING ENGINES
 --------------------------------------------------------------------------------

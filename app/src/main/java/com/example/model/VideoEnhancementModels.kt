@@ -77,7 +77,6 @@ data class EnhancementProfile(
     val aiSharpeningPercent: Float = 40f,
     val artifactReductionPercent: Float = 45f,
     val dncnnStrengthPercent: Float = 48f,
-    val faceEnhancePercent: Float = 58f,
     val gamma: Float,
     val whiteBalance: String,
     val colorCorrection: String,
@@ -133,8 +132,7 @@ enum class AcceleratorKind(val label: String, val priorityRank: Int) {
 @Serializable
 enum class ModelKind(val id: String, val displayName: String, val shortTag: String) {
     REAL_ESRGAN("REAL_ESRGAN", "Real-ESRGAN SR", "SR"),
-    DNCNN("DNCNN", "DnCNN Denoise", "DN"),
-    FACE_YUNET("FACE_YUNET", "Face AI (YuNet)", "Face")
+    DNCNN("DNCNN", "DnCNN Denoise", "DN")
 }
 
 @Serializable
@@ -142,18 +140,13 @@ enum class BackendCandidateId(
     val kind: AcceleratorKind,
     val displayLabel: String
 ) {
-    QNN_GPU(AcceleratorKind.GPU, "Qualcomm QNN GPU"),
     NNAPI_GPU(AcceleratorKind.GPU, "NNAPI GPU"),
-    OPENCV_OPENCL(AcceleratorKind.GPU, "OpenCL GPU"),
-    OPENCV_VULKAN(AcceleratorKind.GPU, "Vulkan GPU"),
     GLES_COMPUTE(AcceleratorKind.GPU, "GLES 3.1 GPU"),
-    QNN_HTP(AcceleratorKind.NPU, "Qualcomm QNN HTP NPU"),
     NNAPI_NPU(AcceleratorKind.NPU, "NNAPI NPU/Accelerator"),
     NNAPI_AUTO(AcceleratorKind.NPU, "NNAPI Hardware"),
     ORT_XNNPACK_BIG(AcceleratorKind.CPU, "CPU XNNPACK (Big Cores)"),
     ORT_XNNPACK_ALL(AcceleratorKind.CPU, "CPU XNNPACK"),
-    ORT_CPU(AcceleratorKind.CPU, "CPU ORT"),
-    OPENCV_CPU(AcceleratorKind.CPU, "OpenCV SIMD CPU")
+    ORT_CPU(AcceleratorKind.CPU, "CPU ORT")
 }
 
 @Serializable
@@ -178,9 +171,6 @@ data class HardwareProbeSnapshot(
     val nnapiNpuDetected: Boolean,
     val nnapiDriversSummary: String,
     val isQualcommSoc: Boolean,
-    val qnnHtpAvailable: Boolean,
-    val qnnGpuAvailable: Boolean,
-    val qnnStatusLabel: String,
     val cpuTopology: CpuTopologyInfo
 )
 
@@ -221,8 +211,7 @@ data class AdaptiveHardwareProfile(
     fun compactSummaryPill(): String {
         val sr = plans[ModelKind.REAL_ESRGAN]?.selectedKind?.label ?: "CPU"
         val dn = plans[ModelKind.DNCNN]?.selectedKind?.label ?: "CPU"
-        val fc = plans[ModelKind.FACE_YUNET]?.selectedKind?.label ?: "CPU"
-        return "SR:$sr • DN:$dn • Face:$fc"
+        return "SR:$sr • DN:$dn"
     }
 }
 
@@ -253,7 +242,6 @@ data class DeviceCapabilities(
     val processingCapacityScore: Int,
     val vulkanComputeSupported: Boolean = false,
     val openClSupported: Boolean = false,
-    val qnnSupported: Boolean = false,
     val cpuTopology: CpuTopologyInfo? = null,
     val hardwareProbeSnapshot: HardwareProbeSnapshot? = null
 )
@@ -335,7 +323,6 @@ data class AdaptiveAdjustmentParams(
     val sharpnessAmount: Float,       // 0..0.9 (used for lightweight fallback & clarity scaling)
     val edgeEnhancementAmount: Float, // 0..0.6
     val flickerReductionAlpha: Float, // 0..0.35
-    val faceEnhanceStrength: Float,   // 0..0.55
     val brillianceStrength: Float = 0f,
     val clarityStrength: Float = 0f,
     val shadowsLift: Float = 0f,      // 0..0.25 subtle shadow detail lift
@@ -406,7 +393,6 @@ data class EngineDiagnosticsReport(
     val speedFallbackReason: String? = null,
     val decoderBackend: String = "MediaCodec Zero-Copy",
     val dncnnInferenceMs: Long = 0L,
-    val faceAiMs: Long = 0L,
     val upscaleScaleLabel: String = "1.0x",
     val perModelAccelerationSummary: String = "",
     val staticTilesReused: Int = 0,
@@ -430,7 +416,6 @@ data class EnhancementResult(
     val processingDurationMs: Long,
     val qualityAnalysis: VideoQualityAnalysis,
     val appliedParams: AdaptiveAdjustmentParams,
-    val facesEnhancedCount: Int,
     val usedAiSuperResolution: Boolean,
     val usedAiDenoise: Boolean,
     val savedGalleryUri: Uri? = null,
@@ -443,7 +428,6 @@ data class EngineHealthStatus(
     val onnxRuntimeReady: Boolean,
     val realEsrganModelReady: Boolean,
     val dncnnModelReady: Boolean,
-    val yunetModelReady: Boolean,
     val activeExecutionProvider: String,
     val hardwareProfile: AdaptiveHardwareProfile? = null,
     val diagnosticMessage: String? = null

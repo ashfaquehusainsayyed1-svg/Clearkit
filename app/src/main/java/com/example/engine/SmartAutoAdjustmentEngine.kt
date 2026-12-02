@@ -436,7 +436,6 @@ class SmartAutoAdjustmentEngine {
         } else 0f
 
         val aiStrength = (profile.aiStrengthPercent / 100f).coerceIn(0.20f, 0.96f)
-        val faceEnhanceStrength = (profile.faceEnhancePercent / 100f).coerceIn(0.20f, 0.95f)
         val clampedDehazing = dehazing.coerceIn(0f, 0.22f)
         val dehazeBlackLift = (analysis.darkFloorLuma.coerceIn(0f, 64f) * clampedDehazing * 0.35f).coerceIn(0f, 6.0f)
 
@@ -459,7 +458,6 @@ class SmartAutoAdjustmentEngine {
             sharpnessAmount = sharpnessAmount.coerceIn(0.06f, 0.45f),
             edgeEnhancementAmount = edgeEnhancement.coerceIn(0.03f, 0.35f),
             flickerReductionAlpha = flickerAlpha,
-            faceEnhanceStrength = faceEnhanceStrength,
             brillianceStrength = brillianceStrength,
             clarityStrength = clarityStrength,
             shadowsLift = shadowsLift,
