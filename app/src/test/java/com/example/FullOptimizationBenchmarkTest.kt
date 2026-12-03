@@ -224,6 +224,7 @@ class FullOptimizationBenchmarkTest {
         assertEquals(450_000L, SpeedBudgetGovernor.maxBudgetMsPerMinute(EnhancementMode.FHD))
         assertEquals(600_000L, SpeedBudgetGovernor.maxBudgetMsPerMinute(EnhancementMode.TWO_K))
         assertTrue(SpeedExecutionTier.FULL_NEURAL_PER_FRAME != SpeedExecutionTier.GPU_SHADER_FAST_PASS)
-        assertTrue(MotionSmoothMath.shouldInterpolateCadence(24.0, true))
+        assertFalse(MotionSmoothMath.shouldInterpolateCadence(24.0, true))
+        assertEquals(24.0, MotionSmoothMath.targetOutputFps(24.0, cadenceInterpolated = false), 0.001)
     }
 }

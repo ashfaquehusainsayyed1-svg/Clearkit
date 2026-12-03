@@ -308,7 +308,7 @@ class SmartAutoAdjustmentEngine {
                 analysis.blurVariance > 260f &&
                 analysis.compressionArtifactScore < 1.15f
 
-        val toneScale = if (isHighQualitySource) 0.88f else 1.0f
+        val toneScale = if (isHighQualitySource) 0.94f else 1.0f
         if (isHighQualitySource) {
             notes.add("Clean source: calibrated clarity pass")
         }
@@ -316,7 +316,7 @@ class SmartAutoAdjustmentEngine {
         // 1. Brightness, Highlights, Shadows, Whites, Blacks & Gamma
         var brightnessShift = profile.brightnessPercent * toneScale
         var gamma = profile.gamma
-        var highlightCompress = (abs(profile.highlightsPercent) / 100f).coerceIn(0f, 0.30f)
+        var highlightCompress = (abs(profile.highlightsPercent) / 100f).coerceIn(0f, 0.28f)
         var shadowsLift = (profile.shadowsPercent / 100f).coerceIn(0f, 0.20f) * toneScale
         val whitesGain = (profile.whitesPercent / 100f).coerceIn(0f, 0.16f) * toneScale
         val blacksCrush = (abs(profile.blacksPercent) / 100f).coerceIn(0f, 0.14f) * toneScale
@@ -342,22 +342,22 @@ class SmartAutoAdjustmentEngine {
         var contrastGain = 1f + (profile.contrastPercent / 100f) * toneScale
         val brillianceStrength = (profile.brilliancePercent / 100f).coerceIn(0f, 0.24f) * toneScale
         val clarityStrength = (profile.clarityPercent / 100f).coerceIn(0f, 0.40f) * toneScale
-        var claheLimit = (0.25 + profile.clarityPercent * 0.032 + profile.brilliancePercent * 0.020) * toneScale
-        var dehazing = (brillianceStrength * 0.60f + (profile.dehazingPercent / 100f) * 0.45f).coerceIn(0f, 0.20f)
+        var claheLimit = (0.35 + profile.clarityPercent * 0.036 + profile.brilliancePercent * 0.020) * toneScale
+        var dehazing = (brillianceStrength * 0.55f + (profile.dehazingPercent / 100f) * 0.70f).coerceIn(0f, 0.24f)
 
-        if (analysis.contrastStdDev < 42f) {
-            val flatBoost = ((44f - analysis.contrastStdDev) / 44f).coerceIn(0.15f, 1.0f)
-            contrastGain = (contrastGain + 0.06f * flatBoost).coerceAtMost(1.24f)
-            claheLimit = (claheLimit + 0.38 * flatBoost).coerceAtMost(1.65)
-            dehazing = (dehazing + 0.05f * flatBoost).coerceAtMost(0.22f)
+        if (analysis.contrastStdDev < 44f) {
+            val flatBoost = ((46f - analysis.contrastStdDev) / 46f).coerceIn(0.15f, 1.0f)
+            contrastGain = (contrastGain + 0.07f * flatBoost).coerceAtMost(1.28f)
+            claheLimit = (claheLimit + 0.42 * flatBoost).coerceAtMost(1.65)
+            dehazing = (dehazing + 0.06f * flatBoost).coerceAtMost(0.25f)
             notes.add("Balanced flat contrast")
-        } else if (analysis.contrastStdDev > 76f) {
-            contrastGain = 1f + (contrastGain - 1f) * 0.55f
-            claheLimit *= 0.65
+        } else if (analysis.contrastStdDev > 78f) {
+            contrastGain = 1f + (contrastGain - 1f) * 0.72f
+            claheLimit *= 0.75
         }
 
-        // 3. Neural DnCNN Denoise + Temporal/Artifact Cleanup
-        var denoiseStrength = (profile.noiseReductionPercent / 100f) * 0.60f * toneScale
+        // 3. Neural DnCNN Denoise + Temporal/Artifact Cleanup (gentle on clean footage to preserve micro-textures)
+        var denoiseStrength = (profile.noiseReductionPercent / 100f) * 0.52f * toneScale
         val baseDncnn = (profile.dncnnStrengthPercent / 100f).coerceIn(0.18f, 0.94f)
         var dncnnBoostFactor = 0f
         if (analysis.noiseLevel > 7.5f) {
@@ -365,11 +365,11 @@ class SmartAutoAdjustmentEngine {
             denoiseStrength = (denoiseStrength + noiseExtra).coerceIn(0.15f, 0.88f)
             dncnnBoostFactor += ((analysis.noiseLevel - 7f) / 14f).coerceIn(0.08f, 0.32f)
             notes.add("DnCNN neural denoise")
-        } else if (analysis.noiseLevel < 3.5f) {
-            denoiseStrength *= 0.65f
+        } else if (analysis.noiseLevel < 4.5f) {
+            denoiseStrength *= 0.52f
         }
 
-        val baseDeblock = (profile.artifactReductionPercent / 100f) * 0.55f * toneScale
+        val baseDeblock = (profile.artifactReductionPercent / 100f) * 0.50f * toneScale
         val deblockingStrength = if (analysis.compressionArtifactScore > 1.18f) {
             val extra = ((analysis.compressionArtifactScore - 1.12f) * 0.65f).coerceIn(0.06f, 0.28f)
             dncnnBoostFactor += ((analysis.compressionArtifactScore - 1.12f) * 0.35f).coerceIn(0.05f, 0.16f)
@@ -381,42 +381,42 @@ class SmartAutoAdjustmentEngine {
 
         val clampedBoost = dncnnBoostFactor.coerceIn(0f, 0.45f)
         var dncnnStrength = baseDncnn + clampedBoost * (0.96f - baseDncnn)
-        if (analysis.noiseLevel < 3.5f && analysis.compressionArtifactScore < 1.15f) {
-            dncnnStrength *= 0.85f
+        if (analysis.noiseLevel < 4.5f && analysis.compressionArtifactScore < 1.18f) {
+            dncnnStrength *= 0.62f
         }
         val useAiDenoise = dncnnStrength >= 0.18f
 
         // 4. Detail Reconstruction, Deblur & Halo-Clamped AI Sharpening
-        var sharpnessAmount = (profile.sharpnessPercent / 100f) * 0.72f * toneScale
-        var edgeEnhancement = (profile.edgeEnhancementPercent / 100f) * 0.70f * toneScale
-        val detailRecovery = (profile.detailRecoveryPercent / 100f).coerceIn(0.25f, 0.96f)
-        var deblurStrength = (profile.deblurPercent / 100f).coerceIn(0.20f, 0.94f)
-        var aiSharpening = (profile.aiSharpeningPercent / 100f).coerceIn(0.15f, 0.65f)
+        var sharpnessAmount = (profile.sharpnessPercent / 100f) * 1.12f * toneScale
+        var edgeEnhancement = (profile.edgeEnhancementPercent / 100f) * 1.05f * toneScale
+        val detailRecovery = (profile.detailRecoveryPercent / 100f).coerceIn(0.35f, 0.96f)
+        var deblurStrength = (profile.deblurPercent / 100f).coerceIn(0.28f, 0.94f)
+        var aiSharpening = (profile.aiSharpeningPercent / 100f).coerceIn(0.20f, 0.72f)
 
         if (analysis.blurVariance > 450f) {
-            sharpnessAmount *= 0.60f
-            edgeEnhancement *= 0.60f
-            deblurStrength *= 0.72f
-        } else if (analysis.blurVariance < 115f && analysis.noiseLevel < 11f) {
-            deblurStrength = (deblurStrength + 0.12f).coerceAtMost(0.95f)
-            aiSharpening = (aiSharpening + 0.08f).coerceAtMost(0.68f)
+            sharpnessAmount *= 0.75f
+            edgeEnhancement *= 0.75f
+            deblurStrength *= 0.80f
+        } else if (analysis.blurVariance < 130f && analysis.noiseLevel < 11f) {
+            deblurStrength = (deblurStrength + 0.14f).coerceAtMost(0.95f)
+            aiSharpening = (aiSharpening + 0.10f).coerceAtMost(0.74f)
             notes.add("AI deblur & texture recovery")
         }
         if (analysis.noiseLevel > 11f) {
-            sharpnessAmount *= 0.65f
+            sharpnessAmount *= 0.72f
         }
 
-        // 5. Saturation, Selective Vibrance & White Balance (Skin-Protected, No Oversaturation)
+        // 5. Saturation, Selective Vibrance & White Balance (Skin-Protected, Rich & Natural)
         var saturationGain = 1f + (profile.saturationPercent / 100f) * toneScale
-        var vibranceGain = (0.16f + profile.brilliancePercent * 0.012f + profile.saturationPercent * 0.010f) * toneScale
-        if (analysis.saturationMean < 75f) {
-            val dullSeverity = ((75f - analysis.saturationMean) / 55f).coerceIn(0.15f, 1.0f)
-            saturationGain = (saturationGain + 0.05f * dullSeverity).coerceAtMost(1.22f)
-            vibranceGain = (vibranceGain + 0.18f * dullSeverity).coerceAtMost(0.65f)
+        var vibranceGain = (0.20f + profile.brilliancePercent * 0.013f + profile.saturationPercent * 0.011f) * toneScale
+        if (analysis.saturationMean < 82f) {
+            val dullSeverity = ((82f - analysis.saturationMean) / 58f).coerceIn(0.15f, 1.0f)
+            saturationGain = (saturationGain + 0.06f * dullSeverity).coerceAtMost(1.28f)
+            vibranceGain = (vibranceGain + 0.20f * dullSeverity).coerceAtMost(0.68f)
             notes.add("Restored vibrant color depth")
-        } else if (analysis.saturationMean > 148f) {
-            saturationGain = 1f + (saturationGain - 1f) * 0.45f
-            vibranceGain *= 0.45f
+        } else if (analysis.saturationMean > 152f) {
+            saturationGain = 1f + (saturationGain - 1f) * 0.55f
+            vibranceGain *= 0.55f
         }
 
         val (wbGainR, wbGainB) = ColorMath.computeAutoWhiteBalanceGains(
@@ -429,25 +429,25 @@ class SmartAutoAdjustmentEngine {
         }
 
         val flickerAlpha = if (profile.flickerReduction.equals("Automatic", ignoreCase = true)) {
-            if (isHighQualitySource) 0.10f else 0.20f
+            if (isHighQualitySource) 0.08f else 0.16f
         } else 0f
         val motionSmoothStrength = if (profile.temporalConsistency) {
-            (0.28f + (profile.aiStrengthPercent / 100f) * 0.35f).coerceIn(0.25f, 0.70f)
+            (0.22f + (profile.aiStrengthPercent / 100f) * 0.28f).coerceIn(0.20f, 0.55f)
         } else 0f
 
         val aiStrength = (profile.aiStrengthPercent / 100f).coerceIn(0.20f, 0.96f)
-        val clampedDehazing = dehazing.coerceIn(0f, 0.22f)
-        val dehazeBlackLift = (analysis.darkFloorLuma.coerceIn(0f, 64f) * clampedDehazing * 0.35f).coerceIn(0f, 6.0f)
+        val clampedDehazing = dehazing.coerceIn(0f, 0.25f)
+        val dehazeBlackLift = ((analysis.darkFloorLuma - 4f).coerceIn(0f, 48f) * clampedDehazing * 0.80f).coerceIn(0f, 6.0f)
 
         return AdaptiveAdjustmentParams(
             profileId = profile.id,
             brightnessShift = brightnessShift.coerceIn(-12f, 14f),
             exposureHighlightCompress = highlightCompress.coerceIn(0f, 0.36f),
-            contrastGain = contrastGain.coerceIn(1.0f, 1.24f),
-            claheClipLimit = claheLimit.coerceIn(0.20, 1.65),
+            contrastGain = contrastGain.coerceIn(1.0f, 1.28f),
+            claheClipLimit = claheLimit.coerceIn(0.25, 1.65),
             gamma = gamma.coerceIn(0.86f, 1.16f),
-            saturationGain = saturationGain.coerceIn(0.96f, 1.22f),
-            vibranceGain = vibranceGain.coerceIn(0.10f, 0.65f),
+            saturationGain = saturationGain.coerceIn(0.96f, 1.28f),
+            vibranceGain = vibranceGain.coerceIn(0.12f, 0.68f),
             wbGainR = wbGainR,
             wbGainG = 1.0f,
             wbGainB = wbGainB,
@@ -455,8 +455,8 @@ class SmartAutoAdjustmentEngine {
             useAiDenoise = useAiDenoise,
             deblockingStrength = deblockingStrength.coerceIn(0.05f, 0.80f),
             dehazingStrength = clampedDehazing,
-            sharpnessAmount = sharpnessAmount.coerceIn(0.06f, 0.45f),
-            edgeEnhancementAmount = edgeEnhancement.coerceIn(0.03f, 0.35f),
+            sharpnessAmount = sharpnessAmount.coerceIn(0.10f, 0.62f),
+            edgeEnhancementAmount = edgeEnhancement.coerceIn(0.06f, 0.42f),
             flickerReductionAlpha = flickerAlpha,
             brillianceStrength = brillianceStrength,
             clarityStrength = clarityStrength,
@@ -471,7 +471,7 @@ class SmartAutoAdjustmentEngine {
             skinToneProtection = true,
             enableSmoothness = profile.temporalConsistency,
             motionSmoothStrength = motionSmoothStrength,
-            allowFrameInterpolation = profile.temporalConsistency,
+            allowFrameInterpolation = false,
             adjustmentSummary = buildString {
                 append("${profile.displayName} • SR ${(aiStrength * 100).roundToInt()}% • DnCNN ${(dncnnStrength * 100).roundToInt()}%")
                 if (notes.isNotEmpty()) {

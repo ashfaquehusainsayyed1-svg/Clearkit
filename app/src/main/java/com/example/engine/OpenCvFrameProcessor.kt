@@ -190,7 +190,7 @@ class OpenCvFrameProcessor(
             if (params.enableSmoothness && !isSceneCut) {
                 motionEngine.stabilizeTemporalMicroJitter(activeMat, params.motionSmoothStrength, isSceneCut)
             }
-            if (runHeavyCpuPreFilters && params.denoiseStrength >= 0.45f) {
+            if (runHeavyCpuPreFilters && params.denoiseStrength >= 0.62f) {
                 if (!isSceneCut) {
                     applyTemporalMotionStabilizedDenoise(activeMat, params.denoiseStrength)
                 } else {
@@ -297,7 +297,7 @@ class OpenCvFrameProcessor(
                     val interp = if (outDims.width < activeMat.cols() || outDims.height < activeMat.rows()) {
                         Imgproc.INTER_AREA
                     } else {
-                        Imgproc.INTER_CUBIC
+                        Imgproc.INTER_LANCZOS4
                     }
                     Imgproc.resize(
                         activeMat,
@@ -310,8 +310,8 @@ class OpenCvFrameProcessor(
                     activeMat = aligned
                 }
                 if (!useSinglePassGpuColorShader && (params.sharpnessAmount > 0.03f || params.deblurStrength > 0.1f)) {
-                    val totalSharp = (params.sharpnessAmount + params.edgeEnhancementAmount * 0.35f + params.deblurStrength * 0.22f)
-                        .coerceIn(0.08f, 0.42f)
+                    val totalSharp = (params.sharpnessAmount * 1.10f + params.edgeEnhancementAmount * 0.45f + params.deblurStrength * 0.30f)
+                        .coerceIn(0.14f, 0.62f)
                     applyFastUnsharpMask(activeMat, totalSharp)
                 }
             }
@@ -322,7 +322,7 @@ class OpenCvFrameProcessor(
                 val interp = if (outDims.width < activeMat.cols() || outDims.height < activeMat.rows()) {
                     Imgproc.INTER_AREA
                 } else {
-                    Imgproc.INTER_CUBIC
+                    Imgproc.INTER_LANCZOS4
                 }
                 Imgproc.resize(
                     activeMat,
@@ -346,32 +346,34 @@ class OpenCvFrameProcessor(
             // Zero-conversion GPU compute pass directly on RGBA Mat (DnCNN residual + Luma-CAS + Sobel Edge + WB + Filmic S-Curve + Dehaze + Vibrance)
             if (useSinglePassGpuColorShader) {
                 val sharpness = if (usePostSrGpuShader) {
-                    (params.deblurStrength * 0.22f + params.aiSharpening * 0.28f + params.sharpnessAmount * 0.35f)
-                        .coerceIn(0.14f, 0.56f)
+                    (params.deblurStrength * 0.30f + params.aiSharpening * 0.48f + params.sharpnessAmount * 0.65f)
+                        .coerceIn(0.24f, 0.78f)
                 } else {
-                    (params.sharpnessAmount + params.deblurStrength * 0.25f)
-                        .coerceIn(0.12f, 0.56f)
+                    (params.sharpnessAmount * 0.88f + params.deblurStrength * 0.36f + params.aiSharpening * 0.30f)
+                        .coerceIn(0.24f, 0.78f)
                 }
+                val dampedGrainBlend = dncnnGrainBlend * if (params.denoiseStrength < 0.32f) 0.30f else 0.55f
                 val canDirectSurface = encodeDirectToSurface && onnxEngine.gpuProcessor.hasAttachedEncoderSurface
                 val gpuOk = onnxEngine.gpuProcessor.enhanceRgbaInPlace(
                     rgba = rgbaMat,
                     sharpness = sharpness,
-                    contrast = params.contrastGain.coerceIn(0.95f, 1.25f),
-                    saturation = params.saturationGain.coerceIn(0.95f, 1.24f),
+                    contrast = params.contrastGain.coerceIn(0.95f, 1.32f),
+                    saturation = params.saturationGain.coerceIn(0.95f, 1.32f),
                     vibrance = params.vibranceGain,
                     brightnessShift = params.brightnessShift,
                     wbR = params.wbGainR,
                     wbB = params.wbGainB,
                     highlightCompress = params.exposureHighlightCompress,
-                    edgeStrength = params.edgeEnhancementAmount,
+                    edgeStrength = (params.edgeEnhancementAmount * 1.35f).coerceIn(0.08f, 0.52f),
                     dehazeBlackLift = params.dehazeBlackLift,
                     shadowsLift = params.shadowsLift,
                     whitesGain = params.whitesGain,
                     blacksCrush = params.blacksCrush,
                     gamma = params.gamma,
                     brilliance = params.brillianceStrength,
+                    clarity = params.clarityStrength,
                     dncnnResFloatBuf = dncnnResFloatBuf,
-                    dncnnGrainBlend = dncnnGrainBlend,
+                    dncnnGrainBlend = dampedGrainBlend,
                     renderToEncoderSurface = canDirectSurface,
                     encoderPtsNs = encoderPtsNs
                 )
@@ -404,8 +406,8 @@ class OpenCvFrameProcessor(
                         usedAiDenoise = fbYcrcb.appliedDnCnn
                     }
                     colorEngine.applyFastColorEnhancementBgr(activeMat, params, applyToneLut = true)
-                    val fallbackCpuSharp = (params.sharpnessAmount + params.edgeEnhancementAmount * 0.35f + params.deblurStrength * 0.22f)
-                        .coerceIn(0.08f, 0.42f)
+                    val fallbackCpuSharp = (params.sharpnessAmount * 1.10f + params.edgeEnhancementAmount * 0.45f + params.deblurStrength * 0.30f)
+                        .coerceIn(0.14f, 0.62f)
                     applyFastUnsharpMask(activeMat, fallbackCpuSharp)
                     Imgproc.cvtColor(activeMat, rgbaMat, Imgproc.COLOR_BGR2RGBA)
                 }
@@ -454,8 +456,8 @@ class OpenCvFrameProcessor(
 
         Core.absdiff(bgr, prev, diff)
         Imgproc.cvtColor(diff, grayDiff, Imgproc.COLOR_BGR2GRAY)
-        Imgproc.threshold(grayDiff, staticMask, 14.0, 255.0, Imgproc.THRESH_BINARY_INV)
-        val alpha = (0.06 + strength * 0.12).coerceIn(0.06, 0.18)
+        Imgproc.threshold(grayDiff, staticMask, 5.5, 255.0, Imgproc.THRESH_BINARY_INV)
+        val alpha = (0.04 + strength * 0.08).coerceIn(0.04, 0.10)
         Core.addWeighted(bgr, 1.0 - alpha, prev, alpha, 0.0, blended)
         blended.copyTo(bgr, staticMask)
         bgr.copyTo(prev)
@@ -529,18 +531,16 @@ class OpenCvFrameProcessor(
             onDnCnnStageComplete()
             stageNotified = true
 
-            if (runHeavyFilters) {
-                if (params.deblockingStrength > 0.28f) {
-                    Imgproc.medianBlur(channels[1], channels[1], 3)
-                    Imgproc.medianBlur(channels[2], channels[2], 3)
-                }
+            if ((runHeavyFilters || params.clarityStrength > 0.08f) && params.claheClipLimit > 0.22) {
+                val clahe = getOrCreateClahe(params.claheClipLimit)
+                val claheOut = claheOutScratch ?: Mat().also { claheOutScratch = it }
+                clahe.apply(yChan, claheOut)
+                Core.addWeighted(claheOut, 0.22, yChan, 0.78, 0.0, yChan)
+            }
 
-                if (params.claheClipLimit > 0.22) {
-                    val clahe = getOrCreateClahe(params.claheClipLimit)
-                    val claheOut = claheOutScratch ?: Mat().also { claheOutScratch = it }
-                    clahe.apply(yChan, claheOut)
-                    Core.addWeighted(claheOut, 0.16, yChan, 0.84, 0.0, yChan)
-                }
+            if (runHeavyFilters && params.deblockingStrength > 0.28f) {
+                Imgproc.medianBlur(channels[1], channels[1], 3)
+                Imgproc.medianBlur(channels[2], channels[2], 3)
             }
 
             if (needToneLut) {
@@ -673,9 +673,9 @@ class OpenCvFrameProcessor(
     }
 
     private fun applyFastUnsharpMask(bgr: Mat, totalAmount: Float) {
-        val clampedAmount = totalAmount.coerceIn(0.05f, 0.42f)
+        val clampedAmount = totalAmount.coerceIn(0.08f, 0.62f)
         val blurred = blurScratch ?: Mat().also { blurScratch = it }
-        Imgproc.GaussianBlur(bgr, blurred, Size(0.0, 0.0), 1.0)
+        Imgproc.GaussianBlur(bgr, blurred, Size(0.0, 0.0), 0.85)
         Core.addWeighted(bgr, 1.0 + clampedAmount, blurred, -clampedAmount.toDouble(), 0.0, bgr)
     }
 

@@ -53,6 +53,7 @@ class GlesGpuImageProcessor {
     private var uBlacksCrushLoc: Int = -1
     private var uGammaLoc: Int = -1
     private var uBrillianceLoc: Int = -1
+    private var uClarityLoc: Int = -1
     private var uDnCnnResLoc: Int = -1
     private var uApplyDnCnnLoc: Int = -1
     private var uDnCnnGrainBlendLoc: Int = -1
@@ -186,6 +187,7 @@ class GlesGpuImageProcessor {
             uBlacksCrushLoc = GLES31.glGetUniformLocation(prog, "uBlacksCrush")
             uGammaLoc = GLES31.glGetUniformLocation(prog, "uGamma")
             uBrillianceLoc = GLES31.glGetUniformLocation(prog, "uBrilliance")
+            uClarityLoc = GLES31.glGetUniformLocation(prog, "uClarity")
             uDnCnnResLoc = GLES31.glGetUniformLocation(prog, "uDnCnnRes")
             uApplyDnCnnLoc = GLES31.glGetUniformLocation(prog, "uApplyDnCnn")
             uDnCnnGrainBlendLoc = GLES31.glGetUniformLocation(prog, "uDnCnnGrainBlend")
@@ -340,7 +342,8 @@ class GlesGpuImageProcessor {
         whitesGain: Float = 0f,
         blacksCrush: Float = 0f,
         gamma: Float = 1f,
-        brilliance: Float = 0f
+        brilliance: Float = 0f,
+        clarity: Float = 0f
     ): Boolean {
         if (!initialized || probeFailed.get()) return false
         val w = bgr.cols()
@@ -369,7 +372,8 @@ class GlesGpuImageProcessor {
             whitesGain = whitesGain,
             blacksCrush = blacksCrush,
             gamma = gamma,
-            brilliance = brilliance
+            brilliance = brilliance,
+            clarity = clarity
         )
         if (ok) {
             Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
@@ -399,6 +403,7 @@ class GlesGpuImageProcessor {
         blacksCrush: Float = 0f,
         gamma: Float = 1f,
         brilliance: Float = 0f,
+        clarity: Float = 0f,
         dncnnResFloatBuf: FloatBuffer? = null,
         dncnnGrainBlend: Float = 0f,
         renderToEncoderSurface: Boolean = false,
@@ -507,8 +512,8 @@ class GlesGpuImageProcessor {
             GLES31.glUseProgram(computeProgram)
             GLES31.glUniform1i(uWidthLoc, w)
             GLES31.glUniform1i(uHeightLoc, h)
-            GLES31.glUniform1f(uSharpnessLoc, sharpness.coerceIn(0f, 0.90f))
-            if (uEdgeStrengthLoc >= 0) GLES31.glUniform1f(uEdgeStrengthLoc, edgeStrength.coerceIn(0f, 0.45f))
+            GLES31.glUniform1f(uSharpnessLoc, sharpness.coerceIn(0f, 0.95f))
+            if (uEdgeStrengthLoc >= 0) GLES31.glUniform1f(uEdgeStrengthLoc, edgeStrength.coerceIn(0f, 0.55f))
             GLES31.glUniform1f(uContrastLoc, contrast.coerceIn(0.85f, 1.35f))
             GLES31.glUniform1f(uSaturationLoc, saturation.coerceIn(0.85f, 1.35f))
             if (uVibranceLoc >= 0) GLES31.glUniform1f(uVibranceLoc, vibrance.coerceIn(0f, 0.75f))
@@ -522,6 +527,7 @@ class GlesGpuImageProcessor {
             if (uBlacksCrushLoc >= 0) GLES31.glUniform1f(uBlacksCrushLoc, blacksCrush.coerceIn(0f, 0.15f))
             if (uGammaLoc >= 0) GLES31.glUniform1f(uGammaLoc, gamma.coerceIn(0.80f, 1.25f))
             if (uBrillianceLoc >= 0) GLES31.glUniform1f(uBrillianceLoc, brilliance.coerceIn(0f, 0.30f))
+            if (uClarityLoc >= 0) GLES31.glUniform1f(uClarityLoc, clarity.coerceIn(0f, 0.50f))
             if (uDnCnnResLoc >= 0) GLES31.glUniform1i(uDnCnnResLoc, 2)
             if (uApplyDnCnnLoc >= 0) GLES31.glUniform1i(uApplyDnCnnLoc, if (applyDnCnn) 1 else 0)
             if (uDnCnnGrainBlendLoc >= 0) GLES31.glUniform1f(uDnCnnGrainBlendLoc, dncnnGrainBlend.coerceIn(0f, 0.24f))
@@ -691,6 +697,7 @@ class GlesGpuImageProcessor {
             allocatedTexW = 0
             allocatedTexH = 0
             fboIds[0] = 0
+            uClarityLoc = -1
             initialized = false
         }
     }
@@ -753,6 +760,7 @@ class GlesGpuImageProcessor {
             uniform float uBlacksCrush;
             uniform float uGamma;
             uniform float uBrilliance;
+            uniform float uClarity;
 
             shared vec3 sTile[18][18];
 
@@ -837,9 +845,9 @@ class GlesGpuImageProcessor {
                 float lB  = lumaRec601(bc);
                 float lBR = lumaRec601(br);
 
-                if (uApplyDnCnn != 0) {
+                if (uApplyDnCnn != 0 && uDnCnnGrainBlend > 0.002) {
                     float blur3x3 = (4.0 * lC + 2.0 * (lT + lB + lL + lR) + (lTL + lTR + lBL + lBR)) * 0.0625;
-                    if (abs(lC - blur3x3) <= (9.0 / 255.0)) {
+                    if (abs(lC - blur3x3) <= (3.5 / 255.0)) {
                         float lDen = mix(lC, blur3x3, uDnCnnGrainBlend);
                         mc = (lC > 0.0001) ? clamp(mc * (lDen / lC), 0.0, 1.0) : vec3(lDen);
                         lC = lDen;
@@ -856,19 +864,23 @@ class GlesGpuImageProcessor {
                 float distHigh = max(lMax8 - lC, 0.0);
                 float headroom = min(distLow, distHigh);
                 float contrastSpan = max(lMax8 - lMin8, 0.0001);
-                float casWeight = clamp(sqrt(headroom / max(lMax8, 0.05)), 0.0, 1.0) * smoothstep(0.015, 0.08, contrastSpan);
+                float headroomNorm = clamp(sqrt(headroom / max(contrastSpan * 0.5, 0.02)), 0.0, 1.0);
+                float casWeight = mix(0.45, 1.0, headroomNorm) * smoothstep(0.006, 0.045, contrastSpan);
                 float lBlur4 = (lT + lB + lL + lR) * 0.25;
-                float casDelta = (lC - lBlur4) * (uSharpness * 1.35 * casWeight);
+                float casDelta = (lC - lBlur4) * (uSharpness * 1.65 * casWeight);
 
-                // 2. Clean-Room 8-Neighbor Sobel Band-Pass Edge Gating
+                // 2. Clean-Room 8-Neighbor Sobel Band-Pass Edge Gating + Local Midtone Clarity
                 float gx = (-lTL - 2.0 * lL - lBL) + (lTR + 2.0 * lR + lBR);
                 float gy = (-lTL - 2.0 * lT - lTR) + (lBL + 2.0 * lB + lBR);
                 float gradMag = length(vec2(gx, gy)) * 0.25;
                 float edgeGate = smoothstep(0.035, 0.14, gradMag) * (1.0 - 0.55 * smoothstep(0.32, 0.72, gradMag));
                 float lAvg8 = (lT + lB + lL + lR + lTL + lTR + lBL + lBR) * 0.125;
-                float edgeDelta = (lC - lAvg8) * (uEdgeStrength * 1.45 * edgeGate);
+                float edgeDelta = (lC - lAvg8) * (uEdgeStrength * 1.65 * edgeGate);
+                float clarityMid = clamp(4.0 * lC * (1.0 - lC), 0.15, 1.0);
+                float clarityDelta = (lC - lAvg8) * (uClarity * 1.25 * clarityMid);
 
-                float lSharp = clamp(lC + casDelta + edgeDelta, lMin8, lMax8);
+                float softMargin = contrastSpan * 0.04;
+                float lSharp = clamp(lC + casDelta + edgeDelta + clarityDelta, max(lMin8 - softMargin, 0.0), min(lMax8 + softMargin, 1.0));
                 vec3 res = (lC > 0.0001) ? clamp(mc * (lSharp / lC), 0.0, 1.0) : mc;
 
                 // 3. Neutral-Weighted Auto White Balance
@@ -885,12 +897,12 @@ class GlesGpuImageProcessor {
                 x = pow(max(x, 0.0001), clamp(uGamma, 0.80, 1.25));
                 if (uBlacksCrush > 0.001 && x < 0.25) {
                     float wCrush = pow((0.25 - x) / 0.25, 1.6);
-                    x = max(x - wCrush * uBlacksCrush * 0.11, 0.0);
+                    x = max(x - wCrush * uBlacksCrush * 0.26, 0.0);
                 }
                 if (uShadowsLift > 0.001) {
-                    float dSh = (x - 0.25) / 0.141;
-                    float wSh = exp(-0.5 * dSh * dSh) * clamp(x / 0.094, 0.0, 1.0);
-                    x += wSh * uShadowsLift * 0.372;
+                    float dSh = (x - 0.28) / 0.141;
+                    float wSh = exp(-0.5 * dSh * dSh) * clamp(x / 0.14, 0.0, 1.0);
+                    x += wSh * uShadowsLift * 0.24;
                 }
                 if (uBrilliance > 0.001) {
                     float midW = clamp(4.0 * x * (1.0 - x), 0.0, 1.0);
@@ -898,7 +910,7 @@ class GlesGpuImageProcessor {
                 }
                 x = clamp(x, 0.0, 1.0);
                 if (uContrast >= 1.0) {
-                    float sFactor = clamp((uContrast - 1.0) * 2.0, 0.0, 1.0);
+                    float sFactor = clamp((uContrast - 1.0) * 2.5, 0.0, 1.0);
                     float sCurve = x * x * (3.0 - 2.0 * x);
                     x = mix(x, sCurve, sFactor);
                     if (uContrast > 1.5) {
@@ -911,7 +923,7 @@ class GlesGpuImageProcessor {
                 if (uWhitesGain > 0.001) {
                     float dWh = (x - 0.753) / 0.118;
                     float taperWh = clamp((1.0 - x) / 0.11, 0.0, 1.0);
-                    x += exp(-0.5 * dWh * dWh) * taperWh * uWhitesGain * 0.294;
+                    x += exp(-0.5 * dWh * dWh) * taperWh * uWhitesGain * 0.34;
                 }
                 if (x > 0.76 && uHighlightCompress > 0.001) {
                     x = 0.76 + (x - 0.76) * (1.0 - uHighlightCompress);

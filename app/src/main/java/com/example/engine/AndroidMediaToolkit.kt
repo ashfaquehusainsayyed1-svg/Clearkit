@@ -80,7 +80,7 @@ object MediaCodecProbeMath {
         val deltas = ArrayList<Long>(sorted.size - 1)
         for (i in 1 until sorted.size) {
             val d = sorted[i] - sorted[i - 1]
-            if (d in 4_000L..250_000L) {
+            if (d in 2_000L..1_000_000L) {
                 deltas.add(d)
             }
         }
@@ -88,7 +88,7 @@ object MediaCodecProbeMath {
         deltas.sort()
         val medianDeltaUs = deltas[deltas.size / 2].toDouble()
         val fps = 1_000_000.0 / medianDeltaUs
-        return if (fps in 5.0..120.0) fps else null
+        return if (fps in 1.0..240.0) fps else null
     }
 
     /**
@@ -165,7 +165,7 @@ object AndroidMediaToolkit {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 mmrCaptureFps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
                     ?.toDoubleOrNull()
-                    ?.takeIf { it in 5.0..120.0 }
+                    ?.takeIf { it in 1.0..240.0 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 mmrFrameCount = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
@@ -236,7 +236,7 @@ object AndroidMediaToolkit {
 
         val avgFpsFromCount = mmrFrameCount?.let { count ->
             val f = count / (durationMs / 1000.0)
-            if (f in 5.0..120.0) f else null
+            if (f in 1.0..240.0) f else null
         }
 
         val fps = videoFormat?.getFrameRateOrNull()
@@ -518,9 +518,9 @@ object AndroidMediaToolkit {
         try {
             retriever.setDataSource(videoFile.absolutePath)
             val durUs = durationMs.coerceAtLeast(100L) * 1000L
-            val stepUs = (1_000_000.0 / safeFps.coerceIn(5.0, 120.0)).roundToLong().coerceAtLeast(8_333L)
+            val stepUs = (1_000_000.0 / safeFps.coerceIn(1.0, 240.0)).roundToLong().coerceAtLeast(4_167L)
             var ptsUs = 0L
-            while (ptsUs <= durUs && !isCancelled()) {
+            while (ptsUs < durUs - (stepUs / 4L) && !isCancelled()) {
                 val bmp: Bitmap? = try {
                     retriever.getFrameAtTime(ptsUs, MediaMetadataRetriever.OPTION_CLOSEST)
                 } catch (_: Throwable) {
@@ -754,8 +754,8 @@ object AndroidMediaToolkit {
             var decOutputDone = false
             var encOutputDone = false
             var totalSamplesEncoded = 0L
+            var baseAudioPtsUs = -1L
             var lastEncPtsUs = -1L
-
             fun ensureEncoderStarted(sampleRate: Int, channels: Int) {
                 if (encoder != null) return
                 val targetCh = channels.coerceIn(1, 2)
@@ -769,7 +769,6 @@ object AndroidMediaToolkit {
                     start()
                 }
             }
-
             fun drainEncoderAndStartMuxerIfReady() {
                 val enc = encoder ?: return
                 while (true) {
@@ -807,7 +806,6 @@ object AndroidMediaToolkit {
                     }
                 }
             }
-
             fun feedPcmToEncoder(pcmBytes: ByteArray, sampleRate: Int, channels: Int) {
                 ensureEncoderStarted(sampleRate, channels)
                 val enc = encoder ?: return
@@ -818,6 +816,7 @@ object AndroidMediaToolkit {
                     pcmBytes
                 }
                 val bytesPerFrame = targetCh * 2
+                val originPtsUs = baseAudioPtsUs.coerceAtLeast(0L)
                 var offset = 0
                 while (offset < readyBytes.size) {
                     val inIdx = enc.dequeueInputBuffer(5_000L)
@@ -826,7 +825,7 @@ object AndroidMediaToolkit {
                         inBuf.clear()
                         val chunkLen = minOf(inBuf.capacity(), readyBytes.size - offset)
                         inBuf.put(readyBytes, offset, chunkLen)
-                        val ptsUs = (totalSamplesEncoded * 1_000_000L) / sampleRate.coerceAtLeast(8_000)
+                        val ptsUs = originPtsUs + (totalSamplesEncoded * 1_000_000L) / sampleRate.coerceAtLeast(8_000)
                         totalSamplesEncoded += (chunkLen / bytesPerFrame).coerceAtLeast(1)
                         enc.queueInputBuffer(inIdx, 0, chunkLen, ptsUs, 0)
                         offset += chunkLen
@@ -834,7 +833,6 @@ object AndroidMediaToolkit {
                     drainEncoderAndStartMuxerIfReady()
                 }
             }
-
             while (!encOutputDone) {
                 if (!decInputDone) {
                     val inIdx = decoder.dequeueInputBuffer(5_000L)
@@ -851,7 +849,6 @@ object AndroidMediaToolkit {
                         }
                     }
                 }
-
                 if (!decOutputDone) {
                     val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000L)
                     when {
@@ -865,6 +862,9 @@ object AndroidMediaToolkit {
                         outIdx >= 0 -> {
                             val decBuf = decoder.getOutputBuffer(outIdx)
                             if (decInfo.size > 0 && decBuf != null) {
+                                if (baseAudioPtsUs < 0L) {
+                                    baseAudioPtsUs = decInfo.presentationTimeUs.coerceAtLeast(0L)
+                                }
                                 decBuf.position(decInfo.offset)
                                 decBuf.limit(decInfo.offset + decInfo.size)
                                 val pcmBytes = if (decPcmFloat) {
@@ -882,7 +882,8 @@ object AndroidMediaToolkit {
                                 while (true) {
                                     val eosIdx = enc.dequeueInputBuffer(5_000L)
                                     if (eosIdx >= 0) {
-                                        val eosPts = (totalSamplesEncoded * 1_000_000L) / decSampleRate.coerceAtLeast(8_000)
+                                        val originPtsUs = baseAudioPtsUs.coerceAtLeast(0L)
+                                        val eosPts = originPtsUs + (totalSamplesEncoded * 1_000_000L) / decSampleRate.coerceAtLeast(8_000)
                                         enc.queueInputBuffer(eosIdx, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                         break
                                     }
@@ -1254,6 +1255,6 @@ object AndroidMediaToolkit {
         val fps = runCatching { getFloat(MediaFormat.KEY_FRAME_RATE).toDouble() }.getOrNull()
             ?: runCatching { getInteger(MediaFormat.KEY_FRAME_RATE).toDouble() }.getOrNull()
             ?: return null
-        return if (fps in 5.0..120.0) fps else null
+        return if (fps in 1.0..240.0) fps else null
     }
 }

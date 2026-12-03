@@ -208,8 +208,8 @@ class VideoMediaPipeline(
                     logger.modelInitMs = 0L
                 }
 
-                val safeFps = metadata.fps.coerceIn(10.0, 120.0)
-                val medianStepUs = (1_000_000.0 / safeFps).roundToLong().coerceAtLeast(8_333L)
+                val safeFps = metadata.fps.coerceIn(1.0, 240.0)
+                val medianStepUs = (1_000_000.0 / safeFps).roundToLong().coerceAtLeast(4_167L)
 
                 val srLatencyMs = onnxEngine.adaptiveProfile
                     ?.plans
@@ -234,11 +234,7 @@ class VideoMediaPipeline(
                 )
                 val modeBudgetFrameMs = budgetGovernor.targetMsPerFrame.roundToLong().coerceAtLeast(15L)
 
-                val cadenceInterpolate = MotionSmoothMath.shouldInterpolateCadence(
-                    sourceFps = safeFps,
-                    allowInterpolation = adaptiveParams.allowFrameInterpolation && budgetGovernor.allowInterpolationByBaseline()
-                )
-                val encoderFps = MotionSmoothMath.targetOutputFps(safeFps, cadenceInterpolate)
+                val encoderFps = safeFps
 
                 val activeEncoder = HardwareVideoEncoder(
                     outputFile = rawVideoMp4,
@@ -285,21 +281,18 @@ class VideoMediaPipeline(
                     "SpeedBudgetGovernor: mode=${mode.label} • max=${budgetGovernor.maxBudgetMs}ms • " +
                         "target=${String.format(Locale.US, "%.1f", budgetGovernor.targetMsPerFrame)}ms/f • " +
                         "tier=${budgetGovernor.activeTier.label} (k=${budgetGovernor.currentKeyframeInterval}) • " +
-                        "smooth=${if (cadenceInterpolate) "Flow 2x (${encoderFps.roundToInt()}fps)" else "VFR Stabilized (${safeFps.roundToInt()}fps)"} • " +
+                        "fps=${String.format(Locale.US, "%.2f", encoderFps)} (original preserved) • " +
                         "directEgl=${directSurfaceAttached}"
                 )
 
                 val channelCap = if (capabilities.availableRamMb > 1400L) 6 else 4
                 val frameChannel = Channel<DecodedFrame>(capacity = channelCap)
-
                 var usedAiDenoiseAny = false
                 var dncnnFramesProcessed = 0
                 var dncnnAsyncPrefetchHits = 0
                 var recoveredFrames = 0
                 var processedCount = 0
                 var duplicateFramesReused = 0
-                var interpolatedFramesCount = 0
-                var stutterRepairsCount = 0
                 var colorEnhancedFramesCount = 0
                 var lightweightFallbackActive = false
                 var activeAccelLabel = onnxEngine.providerLabel
@@ -377,9 +370,7 @@ class VideoMediaPipeline(
                     var lastProgressEmitMs = 0L
                     var currentThermalState = capabilities.thermalState
                     var encodeSlotIndex = 0
-                    var prevRawBgr: Mat? = null
                     var prevFramePtsUs: Long = -1L
-                    val interpScratchBgr = if (adaptiveParams.enableSmoothness) Mat() else null
                     var pendingDnCnnPrefetch: OnnxAiInferenceEngine.DnCnnPrefetchToken? = null
                     var queuedNextItem: DecodedFrame? = frameChannel.receiveCatching().getOrNull()
 
@@ -396,7 +387,7 @@ class VideoMediaPipeline(
                             val frameIndex = item.index
                             val dynamicTotal = max(expectedTotalFrames, max(decodedCountAtomic.get(), frameIndex + 1))
                             val rawPts = if (item.ptsUs >= 0L) item.ptsUs else frameIndex.toLong() * medianStepUs
-                            val currPtsUs = if (prevFramePtsUs < 0L) rawPts else max(rawPts, prevFramePtsUs + 2_000L)
+                            val currPtsUs = if (prevFramePtsUs < 0L) rawPts else max(rawPts, prevFramePtsUs + 1_000L)
 
                             // Periodic thermal watchdog + adaptive backend step-down only under severe heat
                             val now = System.currentTimeMillis()
@@ -455,62 +446,7 @@ class VideoMediaPipeline(
 
                             val frameProcStartMs = System.currentTimeMillis()
                             try {
-                                // Smoothness Enhancement: VFR dropped-frame repair & optional 2x optical-flow interpolation
-                                val prevMat = prevRawBgr
-                                if (adaptiveParams.enableSmoothness && frameIndex > 0 && prevMat != null && interpScratchBgr != null) {
-                                    val droppedGap = MotionSmoothMath.detectDroppedFrameGap(prevFramePtsUs, currPtsUs, medianStepUs)
-                                    val needMidpoint = (droppedGap > 0) || (cadenceInterpolate && budgetGovernor.allowInterpolationByBaseline())
-                                    if (needMidpoint) {
-                                        val flowOk = frameProcessor.motionEngine.interpolateMidpointBgr(
-                                            prevBgr = prevMat,
-                                            nextBgr = bgr,
-                                            outBgr = interpScratchBgr,
-                                            alpha = 0.5
-                                        )
-                                        if (flowOk || droppedGap > 0) {
-                                            val midPtsUs = prevFramePtsUs + ((currPtsUs - prevFramePtsUs) / 2L).coerceAtLeast(1_000L)
-                                            val interpBitmap = if ((encodeSlotIndex and 1) == 0) bmpA else bmpB
-                                            encodeSlotIndex++
-                                            val interpDecision = speedDecision.copy(allowDnCnn = true)
-                                            val interpResult = frameProcessor.processFrame(
-                                                srcBgr = interpScratchBgr,
-                                                outDims = outDims,
-                                                params = adaptiveParams,
-                                                capabilities = capabilities,
-                                                reusableOutBitmap = interpBitmap,
-                                                estimatedTotalFrames = dynamicTotal,
-                                                forceLightweightFallback = lightweightFallbackActive,
-                                                tileSizeOverride = if (presetTileSize > 0) presetTileSize else null,
-                                                frameIndex = frameIndex,
-                                                logger = logger,
-                                                isCancelled = { cancelled.get() },
-                                                speedDecision = interpDecision,
-                                                modeBudgetFrameMs = modeBudgetFrameMs,
-                                                encodeDirectToSurface = directSurfaceAttached && onnxEngine.gpuProcessor.hasAttachedEncoderSurface,
-                                                encoderPtsNs = midPtsUs * 1000L
-                                            )
-                                            if (interpResult.usedAiDenoise) {
-                                                usedAiDenoiseAny = true
-                                                dncnnFramesProcessed++
-                                            }
-                                            if (interpResult.dncnnInferenceMs > 0L) {
-                                                logger.dncnnInferenceMs.addAndGet(interpResult.dncnnInferenceMs)
-                                            }
-                                            if (interpResult.renderedDirectToEncoderSurface) {
-                                                lastFrameUsedDirectSurface = true
-                                                activeEncoder.notifyDirectSurfaceFrameRenderedAsync(midPtsUs)
-                                            } else {
-                                                lastFrameUsedDirectSurface = false
-                                                lastCompletedBitmap = interpBitmap
-                                                activeEncoder.enqueueFrameAsyncWithPts(interpBitmap, midPtsUs)
-                                            }
-                                            interpolatedFramesCount++
-                                            colorEnhancedFramesCount++
-                                            if (droppedGap > 0) stutterRepairsCount++
-                                        }
-                                    }
-                                }
-
+                                // Strict 1:1 original frame & FPS preservation (zero frame interpolation or dropped/added frames)
                                 val targetBitmap = if ((encodeSlotIndex and 1) == 0) bmpA else bmpB
                                 encodeSlotIndex++
 
@@ -611,16 +547,6 @@ class VideoMediaPipeline(
                                     activeEncoder.enqueueFrameAsyncWithPts(targetBitmap, currPtsUs)
                                 }
                                 prevFramePtsUs = currPtsUs
-
-                                if (adaptiveParams.enableSmoothness) {
-                                    val cachePrev = prevRawBgr
-                                    if (cachePrev == null || cachePrev.cols() != bgr.cols() || cachePrev.rows() != bgr.rows()) {
-                                        prevRawBgr?.release()
-                                        prevRawBgr = bgr.clone()
-                                    } else {
-                                        bgr.copyTo(cachePrev)
-                                    }
-                                }
                             } catch (e: InterruptedException) {
                                 throw e
                             } catch (oom: OutOfMemoryError) {
@@ -714,8 +640,6 @@ class VideoMediaPipeline(
                             leftover.diskFile?.delete()
                         }
                         queuedNextItem = null
-                        prevRawBgr?.release()
-                        interpScratchBgr?.release()
                         while (true) {
                             val leftover = frameChannel.tryReceive().getOrNull() ?: break
                             if (leftover.fromDecoderPool) {
@@ -779,12 +703,7 @@ class VideoMediaPipeline(
 
                 val totalElapsed = System.currentTimeMillis() - startWallMs
                 val scaleLabel = String.format(Locale.US, "%.1fx", outDims.targetScaleFactor)
-                val smoothLabel = when {
-                    cadenceInterpolate -> "DIS Optical Flow 2x (${encoderFps.roundToInt()}fps)"
-                    stutterRepairsCount > 0 -> "DIS Optical Flow VFR Repair ($stutterRepairsCount)"
-                    adaptiveParams.enableSmoothness -> "Flow + Micro-Jitter Stabilized"
-                    else -> "Original Cadence"
-                }
+                val smoothLabel = "Original FPS (${String.format(Locale.US, "%.2f", encoderFps)} fps) • Exact Frame Sync"
                 val diagnostics = logger.buildReport(
                     totalMs = totalElapsed,
                     executionProvider = activeAccelLabel,
@@ -792,7 +711,7 @@ class VideoMediaPipeline(
                     codecUsed = usedCodecLabel,
                     initialTileSize = presetTileSize,
                     finalTileSize = if (lightweightFallbackActive) 0 else presetTileSize,
-                    framesProcessed = processedCount + interpolatedFramesCount,
+                    framesProcessed = processedCount,
                     recoveredFrames = recoveredFrames,
                     analysisReusedFromCache = analysisOutcome.reusedFromCache,
                     upscaleScaleLabel = scaleLabel,
@@ -800,17 +719,16 @@ class VideoMediaPipeline(
                     staticTilesReused = onnxEngine.totalStaticTilesReused,
                     framesReusedDuplicate = duplicateFramesReused,
                     runtimeFallbacksCount = onnxEngine.runtimeFallbacksCount,
-                    interpolatedFramesCount = interpolatedFramesCount,
-                    stutterRepairsCount = stutterRepairsCount,
+                    interpolatedFramesCount = 0,
+                    stutterRepairsCount = 0,
                     colorEnhancedFrames = colorEnhancedFramesCount,
                     smoothnessModeLabel = smoothLabel,
                     dncnnFramesProcessed = dncnnFramesProcessed,
                     dncnnAsyncPrefetchHits = dncnnAsyncPrefetchHits
                 )
-
                 logger.info(
                     "Job completed in ${totalElapsed}ms (tier=${budgetGovernor.activeTier.label}, budget=${budgetGovernor.maxBudgetMs}ms) • " +
-                        "frames=$processedCount (+$interpolatedFramesCount interp, $stutterRepairsCount VFR repairs) • " +
+                        "frames=$processedCount (fps=${String.format(Locale.US, "%.2f", encoderFps)} preserved) • " +
                         "dncnnFrames=$dncnnFramesProcessed (asyncHits=$dncnnAsyncPrefetchHits) • colorFrames=$colorEnhancedFramesCount • " +
                         "dupReuse=$duplicateFramesReused • staticTileReuse=${diagnostics.staticTilesReused} • " +
                         "fallbacks=${diagnostics.runtimeFallbacksCount} • scale=$scaleLabel (${outDims.label}) • " +

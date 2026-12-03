@@ -274,6 +274,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
     private var baseS16Tmp: Mat? = null
     private var blurS16Tmp: Mat? = null
     private var outRgbS16: Mat? = null
+    private var srHighDetailS16: Mat? = null
     private var tilePaddedMatA: Mat? = null
     private var tilePaddedMatB: Mat? = null
     private var tileFloatHwcA: Mat? = null
@@ -606,10 +607,10 @@ class OnnxAiInferenceEngine(private val context: Context) {
             yQ4.convertTo(u8Out, CvType.CV_8UC1, 1.0 / DnCnnResidualMath.Q4_SCALE, 0.0)
 
             // Fast edge-gated 3x3 smoothing on flat low-gradient blocks only
-            val grainSigmaBlend = (blend * 0.28).coerceIn(0.04, 0.24)
-            Imgproc.GaussianBlur(u8Out, blurU8, Size(3.0, 3.0), 0.75)
+            val grainSigmaBlend = (blend * 0.14).coerceIn(0.02, 0.12)
+            Imgproc.GaussianBlur(u8Out, blurU8, Size(3.0, 3.0), 0.70)
             Core.absdiff(u8Out, blurU8, diffU8)
-            Imgproc.threshold(diffU8, flatMask, DnCnnResidualMath.EDGE_DIFF_THRESHOLD.toDouble(), 255.0, Imgproc.THRESH_BINARY_INV)
+            Imgproc.threshold(diffU8, flatMask, 4.0, 255.0, Imgproc.THRESH_BINARY_INV)
             Core.addWeighted(blurU8, grainSigmaBlend, u8Out, 1.0 - grainSigmaBlend, 0.0, blendedU8)
             u8Out.copyTo(yChan)
             blendedU8.copyTo(yChan, flatMask)
@@ -810,20 +811,32 @@ class OnnxAiInferenceEngine(private val context: Context) {
 
         if (forceLightweightFallback || !isRealEsrganReady) {
             val resizedBase = if (inW != safeOutW || inH != safeOutH) {
+                val fbInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
                 Mat().also {
-                    Imgproc.resize(srcBgr, it, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, Imgproc.INTER_CUBIC)
+                    Imgproc.resize(srcBgr, it, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, fbInterp)
                 }
             } else {
                 srcBgr.clone()
             }
+            val label = if (glesGpuAvailable) "GLES 3.1 GPU Fast" else "OpenCV SIMD Fast"
+            if (preferRgbOutput) {
+                val rgbOut = Mat(safeOutH, safeOutW, CvType.CV_8UC3)
+                Imgproc.cvtColor(resizedBase, rgbOut, Imgproc.COLOR_BGR2RGB)
+                resizedBase.release()
+                return TileProcessOutcome(
+                    outputBgr = rgbOut,
+                    usedLightweightFallback = true,
+                    activeAccelerationLabel = label,
+                    outputIsRgb = true
+                )
+            }
             val lw = enhanceFastLightweightCopy(
                 resizedBase,
-                sharpnessBoost = (fallbackSharpnessBoost + deblurStrength * 0.25f).coerceIn(0.12f, 0.58f),
-                contrastBoost = 1.03f,
-                satBoost = 1.02f
+                sharpnessBoost = (fallbackSharpnessBoost * 1.15f + deblurStrength * 0.32f).coerceIn(0.18f, 0.62f),
+                contrastBoost = 1.06f,
+                satBoost = 1.05f
             )
             resizedBase.release()
-            val label = if (glesGpuAvailable) "GLES 3.1 GPU Fast" else "OpenCV SIMD Fast"
             return TileProcessOutcome(
                 outputBgr = lw,
                 usedLightweightFallback = true,
@@ -862,7 +875,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
             localRgb
         } else {
             val work = srWorkRgbMat ?: Mat().also { srWorkRgbMat = it }
-            val srInterp = if (srInW < inW || srInH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+            val srInterp = if (srInW < inW || srInH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
             Imgproc.resize(localRgb, work, Size(srInW.toDouble(), srInH.toDouble()), 0.0, 0.0, srInterp)
             work
         }
@@ -909,7 +922,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
                     validSrW = tile.width * 4
                     validSrH = tile.height * 4
                 } else {
-                    val tileInterp = if (safeTileSize < tile.width || safeTileSize < tile.height) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                    val tileInterp = if (safeTileSize < tile.width || safeTileSize < tile.height) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
                     Imgproc.resize(roi, padMat, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, tileInterp)
                     validSrW = safeTileSize * 4
                     validSrH = safeTileSize * 4
@@ -988,7 +1001,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
             if (inW == safeOutW && inH == safeOutH) {
                 localRgb.copyTo(baseRgb8u!!)
             } else {
-                val baseMultiInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                val baseMultiInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
                 Imgproc.resize(localRgb, baseRgb8u!!, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, baseMultiInterp)
             }
         }
@@ -1032,7 +1045,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 validSrW = tile.width * 4
                 validSrH = tile.height * 4
             } else {
-                val tileInterp = if (safeTileSize < tile.width || safeTileSize < tile.height) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                val tileInterp = if (safeTileSize < tile.width || safeTileSize < tile.height) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
                 Imgproc.resize(roi, padMat, Size(safeTileSize.toDouble(), safeTileSize.toDouble()), 0.0, 0.0, tileInterp)
                 validSrW = safeTileSize * 4
                 validSrH = safeTileSize * 4
@@ -1140,20 +1153,30 @@ class OnnxAiInferenceEngine(private val context: Context) {
                 logger?.warn(reason)
                 nextPrepFuture?.cancel(true)
                 val fallbackSrc = baseRgb8u?.takeIf { aiBlend < 0.88 } ?: localRgb.let {
-                    val fbInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                    val fbInterp = if (safeOutW < inW || safeOutH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
                     Imgproc.resize(it, baseRgb8u!!, Size(safeOutW.toDouble(), safeOutH.toDouble()), 0.0, 0.0, fbInterp)
                     baseRgb8u!!
                 }
+                val label = if (glesGpuAvailable) "GLES 3.1 GPU Fast" else "OpenCV SIMD Fast"
+                if (preferRgbOutput) {
+                    return TileProcessOutcome(
+                        outputBgr = fallbackSrc.clone(),
+                        usedLightweightFallback = true,
+                        fallbackReason = reason,
+                        activeAccelerationLabel = label,
+                        staticTilesReused = reusedInFrame,
+                        outputIsRgb = true
+                    )
+                }
                 val lw = enhanceFastLightweightCopy(
                     fallbackSrc,
-                    sharpnessBoost = fallbackSharpnessBoost.coerceIn(0.08f, 0.45f),
-                    contrastBoost = 1.02f,
-                    satBoost = 1.01f
+                    sharpnessBoost = (fallbackSharpnessBoost * 1.15f + deblurStrength * 0.32f).coerceIn(0.18f, 0.62f),
+                    contrastBoost = 1.06f,
+                    satBoost = 1.05f
                 )
                 val bgrOut = Mat(safeOutH, safeOutW, CvType.CV_8UC3)
                 Imgproc.cvtColor(lw, bgrOut, Imgproc.COLOR_RGB2BGR)
                 lw.release()
-                val label = if (glesGpuAvailable) "GLES 3.1 GPU Fast" else "OpenCV SIMD Fast"
                 return TileProcessOutcome(
                     outputBgr = bgrOut,
                     usedLightweightFallback = true,
@@ -1235,36 +1258,47 @@ class OnnxAiInferenceEngine(private val context: Context) {
         if (inW == outW && inH == outH) {
             localRgb.copyTo(base)
         } else {
-            val baseInterp = if (outW < inW || outH < inH) Imgproc.INTER_AREA else Imgproc.INTER_CUBIC
+            val baseInterp = if (outW < inW || outH < inH) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
             Imgproc.resize(localRgb, base, Size(outW.toDouble(), outH.toDouble()), 0.0, 0.0, baseInterp)
         }
 
+        val baseBlur = baseLowBlur8u ?: Mat().also { baseLowBlur8u = it }
+        val targetS16 = outRgbS16 ?: Mat().also { outRgbS16 = it }
+        val bS16 = baseS16Tmp ?: Mat().also { baseS16Tmp = it }
+        val blS16 = blurS16Tmp ?: Mat().also { blurS16Tmp = it }
+
         if (aiBlend < 0.88) {
+            // Preserve reconstructed Real-ESRGAN high-frequency crispness while blending low/mid tone with Lanczos base
+            val srHfS16 = srHighDetailS16 ?: Mat().also { srHighDetailS16 = it }
+            Imgproc.GaussianBlur(targetRgb8u, baseBlur, Size(0.0, 0.0), 1.15)
+            targetRgb8u.convertTo(bS16, CvType.CV_16SC3)
+            baseBlur.convertTo(blS16, CvType.CV_16SC3)
+            Core.subtract(bS16, blS16, srHfS16)
+
             Core.addWeighted(targetRgb8u, aiBlend, base, 1.0 - aiBlend, 0.0, targetRgb8u)
+            targetRgb8u.convertTo(targetS16, CvType.CV_16SC3)
+            Core.scaleAdd(srHfS16, (1.0 - aiBlend) * 0.85, targetS16, targetS16)
+            targetS16.convertTo(targetRgb8u, CvType.CV_8UC3)
         }
 
-        // Inject native high-frequency details whenever SR input was downscaled relative to input
-        if (srInW < (inW * 0.85).toInt()) {
-            val baseBlur = baseLowBlur8u ?: Mat().also { baseLowBlur8u = it }
+        // Inject native fine-grain high-frequency details whenever SR working canvas is narrower than input
+        if (srInW < (inW * 0.96).toInt()) {
             val highS16 = baseHighDetailS16 ?: Mat().also { baseHighDetailS16 = it }
-            val targetS16 = outRgbS16 ?: Mat().also { outRgbS16 = it }
-            val bS16 = baseS16Tmp ?: Mat().also { baseS16Tmp = it }
-            val blS16 = blurS16Tmp ?: Mat().also { blurS16Tmp = it }
-            Imgproc.GaussianBlur(base, baseBlur, Size(0.0, 0.0), 1.6)
+            Imgproc.GaussianBlur(base, baseBlur, Size(0.0, 0.0), 1.1)
             base.convertTo(bS16, CvType.CV_16SC3)
             baseBlur.convertTo(blS16, CvType.CV_16SC3)
             Core.subtract(bS16, blS16, highS16)
 
             targetRgb8u.convertTo(targetS16, CvType.CV_16SC3)
-            val hfGain = (0.45 + detailRecovery * 0.55).coerceIn(0.45, 1.05)
+            val hfGain = (0.55 + detailRecovery * 0.65).coerceIn(0.55, 1.15)
             Core.scaleAdd(highS16, hfGain, targetS16, targetS16)
             targetS16.convertTo(targetRgb8u, CvType.CV_8UC3)
         }
 
-        // Apply Halo-Clamped Multi-Scale Deblur + AI Sharpening (activates previously dead params!)
-        val deblurAmt = (deblurStrength * 0.28 + aiSharpening * 0.34).coerceIn(0.06, 0.52)
+        // Apply Halo-Clamped Multi-Scale Deblur + AI Sharpening when CPU path is active
+        val deblurAmt = (deblurStrength * 0.34 + aiSharpening * 0.44 + detailRecovery * 0.12).coerceIn(0.14, 0.62)
         if (applyCpuPostSharpen && deblurAmt > 0.05) {
-            applyHaloClampedSharpen(targetRgb8u, amount = deblurAmt, sigma = if (outW > 1920) 1.35 else 1.05)
+            applyHaloClampedSharpen(targetRgb8u, amount = deblurAmt, sigma = if (outW > 1920) 1.25 else 0.95)
         }
     }
 
@@ -1411,7 +1445,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
             if (exactMatch) {
                 srcRegion.copyTo(smallCh[c])
             } else {
-                val outInterp = if (dstW < safeValidW || dstH < safeValidH) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+                val outInterp = if (dstW < safeValidW || dstH < safeValidH) Imgproc.INTER_AREA else Imgproc.INTER_LANCZOS4
                 Imgproc.resize(srcRegion, smallCh[c], dstSize, 0.0, 0.0, outInterp)
             }
             if (needCrop) {
@@ -1731,6 +1765,7 @@ class OnnxAiInferenceEngine(private val context: Context) {
         baseS16Tmp?.release(); baseS16Tmp = null
         blurS16Tmp?.release(); blurS16Tmp = null
         outRgbS16?.release(); outRgbS16 = null
+        srHighDetailS16?.release(); srHighDetailS16 = null
         accumRgbMat?.release(); accumRgbMat = null
         accumWeightMat?.release(); accumWeightMat = null
         invWeightSingleMat?.release(); invWeightSingleMat = null

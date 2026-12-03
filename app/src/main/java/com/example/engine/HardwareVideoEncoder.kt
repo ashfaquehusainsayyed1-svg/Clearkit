@@ -107,7 +107,7 @@ class HardwareVideoEncoder(
             return MediaFormat.createVideoFormat(mime, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps.roundToInt().coerceIn(15, 60))
+                setInteger(MediaFormat.KEY_FRAME_RATE, fps.roundToInt().coerceIn(1, 240))
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSec)
                 if (encCaps?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) == true) {
                     setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
@@ -186,7 +186,7 @@ class HardwareVideoEncoder(
      * Waits only if the previous asynchronous encode has not yet finished drawing to the encoder Surface.
      */
     fun enqueueFrameAsync(bitmap: Bitmap, frameIndex: Int) {
-        val derivedPts = ((frameIndex.toLong() * 1_000_000.0) / fps.coerceIn(10.0, 120.0)).toLong()
+        val derivedPts = ((frameIndex.toLong() * 1_000_000.0) / fps.coerceIn(1.0, 240.0)).toLong()
         enqueueFrameAsyncWithPts(bitmap, derivedPts)
     }
 
@@ -220,7 +220,7 @@ class HardwareVideoEncoder(
     }
 
     fun encodeFrame(bitmap: Bitmap, frameIndex: Int) {
-        val derivedPts = ((frameIndex.toLong() * 1_000_000.0) / fps.coerceIn(10.0, 120.0)).toLong()
+        val derivedPts = ((frameIndex.toLong() * 1_000_000.0) / fps.coerceIn(1.0, 240.0)).toLong()
         encodeFrameWithPts(bitmap, derivedPts)
     }
 
@@ -232,9 +232,9 @@ class HardwareVideoEncoder(
     private fun sanitizeAndQueuePts(ptsUs: Long) {
         synchronized(ptsLock) {
             val safePts = if (ptsUs >= 0L) {
-                if (lastQueuedPtsUs < 0L) ptsUs else maxOf(ptsUs, lastQueuedPtsUs + 1_000L)
+                if (lastQueuedPtsUs < 0L) ptsUs else maxOf(ptsUs, lastQueuedPtsUs + 100L)
             } else {
-                if (lastQueuedPtsUs < 0L) 0L else lastQueuedPtsUs + (1_000_000.0 / fps.coerceIn(10.0, 120.0)).toLong()
+                if (lastQueuedPtsUs < 0L) 0L else lastQueuedPtsUs + (1_000_000.0 / fps.coerceIn(1.0, 240.0)).toLong()
             }
             lastQueuedPtsUs = safePts
             ptsQueueUs.addLast(safePts)
@@ -306,10 +306,9 @@ class HardwareVideoEncoder(
         val codec = mediaCodec ?: return
         val muxer = mediaMuxer ?: return
         val timeoutUs = if (endOfStream) 10_000L else 0L
-        val safeFps = fps.coerceIn(10.0, 120.0)
+        val safeFps = fps.coerceIn(1.0, 240.0)
         val eosDeadlineNs = if (endOfStream) System.nanoTime() + 10_000_000_000L else Long.MAX_VALUE
         var eosTryAgainCount = 0
-
         while (true) {
             val outIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
             when {
@@ -343,7 +342,7 @@ class HardwareVideoEncoder(
                         } else {
                             ((outputFrameCounter * 1_000_000.0) / safeFps).toLong()
                         }
-                        val monoPts = if (lastMuxedPtsUs < 0L) basePts else maxOf(basePts, lastMuxedPtsUs + 1_000L)
+                        val monoPts = if (lastMuxedPtsUs < 0L) basePts else maxOf(basePts, lastMuxedPtsUs + 100L)
                         lastMuxedPtsUs = monoPts
                         bufferInfo.presentationTimeUs = monoPts
                         outputFrameCounter++

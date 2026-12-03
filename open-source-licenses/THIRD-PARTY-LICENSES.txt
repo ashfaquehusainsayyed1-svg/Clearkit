@@ -1,0 +1,1381 @@
+THIRD-PARTY SOFTWARE, AI MODEL, FONT, AND SDK LICENSES — CLEARKIT
+=====================================================================
+
+Application Name: ClearKit
+Android Package ID: com.aistudio.luminasr.k7m4x
+Application Version: 1.0 (versionCode 1)
+Audit Basis: Direct inspection of Gradle build configuration (app/build.gradle.kts,
+gradle/libs.versions.toml), resolved releaseRuntimeClasspath dependencies, bundled
+native binaries (.so), bundled AI models (app/src/main/assets/ai_models/), bundled
+fonts (app/src/main/res/font/), and app/src/main/assets/licenses/.
+
+IMPORTANT SCOPE & AUDIT NOTES:
+- No package.json, package-lock.json, or Node.js/React packages exist in ClearKit;
+  ClearKit is a native Android application built with Kotlin and Jetpack Compose.
+- Unused libraries commented out in app/build.gradle.kts (Firebase, Room, Retrofit,
+  OkHttp, Moshi, CameraX, Coil, Accompanist, Navigation Compose, DataStore,
+  Play Services Location) are NOT compiled or packaged into the ClearKit release APK.
+- Test-only dependencies (e.g., JUnit 4.13.2 [EPL-1.0], Robolectric 4.16.1 [MIT],
+  ICU4J 77.1 [Unicode-3.0], BouncyCastle 1.81 [MIT-style], javax.annotation-api 1.3.2
+  [CDDL+GPLv2-CE], Hamcrest [BSD-3-Clause], ASM [BSD-3-Clause]) are used solely during
+  JVM unit testing and are NOT packaged in the release APK.
+- YuNet (face_detection_yunet_2023mar.onnx) is NOT bundled or used by ClearKit.
+  (Note: Legacy YuNet files in the project root are stale documentation remnants
+  outside the compiled Android application.)
+
+================================================================================
+PART I — MANDATORY ATTRIBUTIONS & SOURCE CODE DISCLOSURE OBLIGATIONS
+================================================================================
+
+1. Independent JPEG Group (IJG) Mandatory Attribution (via OpenCV 4.12.0 / libjpeg-turbo 3.1.0-70):
+   "This software is based in part on the work of the Independent JPEG Group."
+
+2. Mozilla Public License 2.0 (MPL-2.0) Source Availability Notice (Eigen inside ONNX Runtime 1.20.0):
+   Eigen is statically linked inside libonnxruntime.so unmodified as part of a Larger Work.
+   Under MPL-2.0 Section 3.2 & 3.3, unmodified Eigen source code and ONNX Runtime build
+   sources are available at:
+     - Eigen: https://gitlab.com/libeigen/eigen
+     - ONNX Runtime: https://github.com/microsoft/onnxruntime
+
+3. Intel ITT API Dual-License Election (ittnotify 3.25.4 inside OpenCV 4.12.0):
+   3rdparty/ittnotify (Copyright (C) 2005-2019 Intel Corporation) is dual-licensed
+   under "GPL-2.0-only OR BSD-3-Clause". ClearKit's binary distribution elects the
+   BSD-3-Clause license and retains Intel Corporation's copyright notice and disclaimer.
+
+4. SIL Open Font License 1.1 Reserved Font Name Notice:
+   JetBrains Mono (Version 2.211) declares Reserved Font Name: "JetBrains Mono".
+   Bundled unmodified font files may be distributed with the software but may not
+   be sold standalone.
+
+5. Proprietary Google SDKs Notice:
+   Google Mobile Ads SDK (25.5.0), User Messaging Platform (4.0.0), and related
+   Google Play Services AARs are NOT open-source software; they are governed by the
+   proprietary Android Software Development Kit License Agreement and require
+   Android-compatible distribution and accurate privacy/consent disclosures.
+
+================================================================================
+PART II — COMPLETE DEPENDENCY & ASSET INVENTORY
+================================================================================
+
+--------------------------------------------------------------------------------
+A. BUNDLED AI MODELS (2 Models — app/src/main/assets/ai_models/)
+--------------------------------------------------------------------------------
+
+1. Real-ESRGAN (realesr-general-x4v3)
+   - Bundled File: app/src/main/assets/ai_models/realesrgan/realesr_general_x4v3.onnx
+   - Version: v0.2.5.0 (ONNX converted weights; SHA-256: 3b55a4d0ce37e1812d5306911890cd0b1f174a4adcb7bdd4ed6a6f6318b14be1)
+   - Developer / Author: Xintao Wang (xinntao/Real-ESRGAN)
+   - Official Reference: https://github.com/xinntao/Real-ESRGAN
+   - License Type: BSD 3-Clause License
+   - Copyright Notice: Copyright (c) 2021, Xintao Wang
+   - Attribution & Obligations: Retain copyright notice, conditions, and disclaimer
+     in source/binary distributions; no endorsement using copyright holder/contributor names.
+   - Source Disclosure Obligation: None (permissive).
+
+2. DnCNN (KAIR dncnn_25)
+   - Bundled File: app/src/main/assets/ai_models/denoise/dncnn.onnx
+   - Version: KAIR v1.0 (dncnn_25.pth FP32 ONNX opset 17; SHA-256: a27a3212f4583c19441b538820e5c00523cd080934fb289d0db2e9972d54d588)
+   - Developer / Author: Kai Zhang (cszn/KAIR)
+   - Official Reference: https://github.com/cszn/KAIR
+   - License Type: MIT License
+   - Copyright Notice: Copyright (c) 2019 Kai Zhang
+   - Attribution & Obligations: Include copyright notice and MIT permission notice
+     in all copies or substantial portions of the Software.
+   - Source Disclosure Obligation: None (permissive).
+
+--------------------------------------------------------------------------------
+B. AI INFERENCE, IMAGE/VIDEO PROCESSING & NATIVE C++ ENGINES
+--------------------------------------------------------------------------------
+
+1. Microsoft ONNX Runtime for Android
+   - Coordinate: com.microsoft.onnxruntime:onnxruntime-android
+   - Exact Installed Version: 1.20.0 (libonnxruntime.so, libonnxruntime4j_jni.so)
+   - Developer / Organization: Microsoft Corporation
+   - Official Reference: https://github.com/microsoft/onnxruntime
+   - License Type: MIT License (+ ThirdPartyNotices.txt)
+   - Copyright Notice: Copyright (c) Microsoft Corporation
+   - Attribution & Obligations: Retain MIT license notice and ThirdPartyNotices.txt;
+     satisfy MPL-2.0 source availability notice for Eigen.
+   - Statically Linked Native Subcomponents Inside libonnxruntime.so:
+     * ONNX — Facebook, Inc. and Microsoft Corporation — Apache License 2.0 (Retain notice)
+     * Protocol Buffers (protobuf) — Copyright 2008 Google Inc. — BSD 3-Clause (Retain notice)
+     * Abseil C++ (abseil-cpp) — The Abseil Authors / Google LLC — Apache License 2.0 (Retain notice)
+     * Google RE2 — Copyright (c) 2009 The RE2 Authors — BSD 3-Clause (Retain notice)
+     * FlatBuffers — Google Inc. — Apache License 2.0 (Retain notice)
+     * Eigen — Eigen Authors — Mozilla Public License 2.0 (MPL-2.0) (Weak file-level copyleft;
+       Source Disclosure Obligation: Must notify recipients of MPL-2.0 and provide access
+       to Eigen source at https://gitlab.com/libeigen/eigen & ONNX Runtime at
+       https://github.com/microsoft/onnxruntime; closed-source Larger Work permitted unmodified)
+     * google/nsync — Google Inc. — Apache License 2.0 (Retain notice)
+     * pytorch/cpuinfo — Copyright (c) 2019 Google LLC; 2017-2018 Facebook Inc.;
+       2012-2017 Georgia Institute of Technology; 2010-2012 Marat Dukhan — BSD 2-Clause (Retain notice)
+     * google/XNNPACK — Copyright (c) Facebook, Inc. and its affiliates; Copyright 2019 Google LLC
+       — BSD 3-Clause (Retain notice)
+     * nlohmann/json — Copyright (c) 2013-2019 Niels Lohmann — MIT License (Retain notice)
+     * dcleblanc/SafeInt — Copyright (c) 2018 Microsoft — MIT License (Retain notice)
+     * Microsoft GSL — Copyright (c) 2015 Microsoft Corporation — MIT License (Retain notice)
+     * HowardHinnant/date — Howard Hinnant et al. (per-file MIT notices) — MIT License (Retain notice)
+
+2. OpenCV for Android
+   - Coordinate: org.opencv:opencv
+   - Exact Installed Version: 4.12.0 (libopencv_java4.so)
+   - Developer / Organization: OpenCV Team / OpenCV Foundation
+   - Official Reference: https://github.com/opencv/opencv (https://opencv.org/)
+   - License Type: Apache License 2.0 (+ 3rdparty Native Notices)
+   - Copyright Notice: Copyright (C) OpenCV Contributors / OpenCV Foundation
+   - Attribution & Obligations: Retain Apache-2.0 license and all 3rdparty component notices below.
+   - Source Disclosure Obligation: None (permissive; GPL option in Intel ITT is NOT elected).
+   - Verified 3rdparty Native Subcomponents Inside libopencv_java4.so:
+     * NVIDIA Carotene (0.0.1 / tegra_hal) — Copyright (C) 2014-2015, NVIDIA Corporation — BSD 3-Clause
+     * Arm KleidiCV (0.5.0) — Arm Limited (https://gitlab.arm.com/kleidi/kleidicv) — Apache License 2.0
+     * oneAPI Threading Building Blocks (oneTBB v2022.1) — Intel Corporation / oneAPI Contributors — Apache License 2.0
+     * Intel ITT API (ittnotify 3.25.4) — Copyright (C) 2005-2019 Intel Corporation —
+       Dual License: GPL-2.0-only OR BSD-3-Clause (BSD-3-Clause elected; retain copyright notice)
+     * libjpeg-turbo (3.1.0-70) — Copyright (C) 2009-2024 D. R. Commander; Copyright (C) 2015 Viktor Szathmary;
+       Independent JPEG Group (Copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding) —
+       Modified 3-Clause BSD + Independent JPEG Group (IJG) License + zlib License
+       (Mandatory Attribution: "This software is based in part on the work of the Independent JPEG Group.")
+     * libwebp — Copyright (c) 2010, Google Inc. — BSD 3-Clause
+     * libpng (1.6.43) — Copyright (c) 1995-2024 The PNG Reference Library Authors, Cosmin Truta,
+       Glenn Randers-Pehrson, Andreas Dilger, Guy Eric Schalnat / Group 42, Inc. — PNG Reference Library License v2
+     * libtiff (4.6.0) — Copyright (c) 1988-1997 Sam Leffler; Copyright (c) 1991-1997 Silicon Graphics, Inc. —
+       libtiff License (no advertising endorsement using author/SGI names)
+     * OpenJPEG (2.5.3) — Copyright (c) 2002-2014 UCL Belgium, Benoit Macq, Antonin Descampe, CNES,
+       CS Systemes d'Information, et al. — BSD 2-Clause
+     * OpenEXR / IlmImf (2.3.0) — Copyright (c) 2006, Industrial Light & Magic — BSD 3-Clause
+     * Protocol Buffers (3.19.1) — Copyright 2008 Google Inc. — BSD 3-Clause
+     * FlatBuffers (23.5.9) — Google Inc. — Apache License 2.0
+     * ADE (v0.1.2e) — OpenCV ADE Contributors — Apache License 2.0
+     * Android NDK cpufeatures — Copyright (C) 2016 The Android Open Source Project — Apache License 2.0
+     * zlib (1.3.0.1 reference; links Android OS libz.so) — Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler — zlib License
+
+3. Android NDK LLVM libc++ Shared Runtime (libc++_shared.so)
+   - Packaged via: org.opencv:opencv:4.12.0 AAR (built with Android NDK 27.2.12479018)
+   - Developer / Organization: LLVM Project Contributors / University of Illinois
+   - License Type: Apache License v2.0 with LLVM Exceptions (+ Legacy UIUC/NCSA & MIT notices)
+   - Copyright Notice: Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT
+   - Attribution & Obligations: Embedded object-form notice; retain license text in documentation.
+   - Source Disclosure Obligation: None.
+
+4. AndroidX Media3 (ExoPlayer & Video UI)
+   - Modules & Exact Versions:
+     * androidx.media3:media3-common:1.6.1
+     * androidx.media3:media3-container:1.6.1
+     * androidx.media3:media3-database:1.6.1
+     * androidx.media3:media3-datasource:1.6.1
+     * androidx.media3:media3-decoder:1.6.1
+     * androidx.media3:media3-exoplayer:1.6.1
+     * androidx.media3:media3-extractor:1.6.1
+     * androidx.media3:media3-ui:1.6.1
+   - Developer / Organization: The Android Open Source Project / Google LLC
+   - Official Reference: https://github.com/androidx/media
+   - License Type: Apache License 2.0
+   - Copyright Notice: Copyright (C) The Android Open Source Project
+   - Attribution & Obligations: Retain Apache-2.0 license and notices.
+   - Source Disclosure Obligation: None.
+
+--------------------------------------------------------------------------------
+C. ANDROIDX, JETPACK COMPOSE, KOTLIN & JAVA RUNTIME LIBRARIES
+   (All Verified via `gradle :app:dependencies --configuration releaseRuntimeClasspath`)
+--------------------------------------------------------------------------------
+
+1. AndroidX & Jetpack Libraries — Apache License 2.0
+   - Developer / Organization: The Android Open Source Project / Google LLC
+   - Official Reference: https://developer.android.com/jetpack/androidx
+   - Copyright Notice: Copyright (C) The Android Open Source Project
+   - Attribution & Obligations: Retain Apache-2.0 license text; preserve NOTICE files if present.
+   - Exact Resolved Artifacts & Versions:
+     * androidx.activity:activity:1.10.1
+     * androidx.activity:activity-compose:1.10.1
+     * androidx.activity:activity-ktx:1.10.1
+     * androidx.annotation:annotation:1.8.1
+     * androidx.annotation:annotation-experimental:1.4.1
+     * androidx.annotation:annotation-jvm:1.8.1
+     * androidx.appcompat:appcompat-resources:1.4.1
+     * androidx.arch.core:core-common:2.2.0
+     * androidx.arch.core:core-runtime:2.2.0
+     * androidx.autofill:autofill:1.0.0
+     * androidx.browser:browser:1.8.0
+     * androidx.collection:collection:1.4.2
+     * androidx.collection:collection-jvm:1.4.2
+     * androidx.collection:collection-ktx:1.4.2
+     * androidx.compose:compose-bom:2024.09.00
+     * androidx.compose.animation:animation:1.7.0 (+ animation-android:1.7.0)
+     * androidx.compose.animation:animation-core:1.7.0 (+ animation-core-android:1.7.0)
+     * androidx.compose.foundation:foundation:1.7.0 (+ foundation-android:1.7.0)
+     * androidx.compose.foundation:foundation-layout:1.7.0 (+ foundation-layout-android:1.7.0)
+     * androidx.compose.material:material-icons-core:1.7.0 (+ material-icons-core-android:1.7.0)
+     * androidx.compose.material:material-icons-extended:1.7.0 (+ material-icons-extended-android:1.7.0)
+     * androidx.compose.material:material-ripple:1.7.0 (+ material-ripple-android:1.7.0)
+     * androidx.compose.material3:material3:1.3.0 (+ material3-android:1.3.0)
+     * androidx.compose.runtime:runtime:1.7.1 (+ runtime-android:1.7.1)
+     * androidx.compose.runtime:runtime-saveable:1.7.1 (+ runtime-saveable-android:1.7.1)
+     * androidx.compose.ui:ui:1.7.0 (+ ui-android:1.7.0)
+     * androidx.compose.ui:ui-geometry:1.7.0 (+ ui-geometry-android:1.7.0)
+     * androidx.compose.ui:ui-graphics:1.7.0 (+ ui-graphics-android:1.7.0)
+     * androidx.compose.ui:ui-text:1.7.0 (+ ui-text-android:1.7.0)
+     * androidx.compose.ui:ui-tooling-preview:1.7.0 (+ ui-tooling-preview-android:1.7.0)
+     * androidx.compose.ui:ui-unit:1.7.0 (+ ui-unit-android:1.7.0)
+     * androidx.compose.ui:ui-util:1.7.0 (+ ui-util-android:1.7.0)
+     * androidx.concurrent:concurrent-futures:1.1.0
+     * androidx.core:core:1.18.0
+     * androidx.core:core-ktx:1.18.0
+     * androidx.core:core-viewtree:1.0.0
+     * androidx.customview:customview:1.0.0
+     * androidx.customview:customview-poolingcontainer:1.0.0
+     * androidx.datastore:datastore:1.0.0 (transitive via AdMob / Play Services)
+     * androidx.datastore:datastore-core:1.0.0 (transitive via AdMob / Play Services)
+     * androidx.emoji2:emoji2:1.3.0
+     * androidx.exifinterface:exifinterface:1.3.6
+     * androidx.fragment:fragment:1.1.0
+     * androidx.graphics:graphics-path:1.0.1 (libandroidx.graphics.path.so)
+     * androidx.interpolator:interpolator:1.0.0
+     * androidx.lifecycle:lifecycle-common:2.8.7 (+ lifecycle-common-java8:2.8.7, lifecycle-common-jvm:2.8.7)
+     * androidx.lifecycle:lifecycle-livedata:2.8.7 (+ lifecycle-livedata-core:2.8.7, lifecycle-livedata-core-ktx:2.8.7)
+     * androidx.lifecycle:lifecycle-process:2.8.7
+     * androidx.lifecycle:lifecycle-runtime:2.8.7 (+ lifecycle-runtime-android:2.8.7)
+     * androidx.lifecycle:lifecycle-runtime-compose:2.8.7 (+ lifecycle-runtime-compose-android:2.8.7)
+     * androidx.lifecycle:lifecycle-runtime-ktx:2.8.7 (+ lifecycle-runtime-ktx-android:2.8.7)
+     * androidx.lifecycle:lifecycle-service:2.8.7
+     * androidx.lifecycle:lifecycle-viewmodel:2.8.7 (+ lifecycle-viewmodel-android:2.8.7)
+     * androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7 (+ lifecycle-viewmodel-compose-android:2.8.7)
+     * androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7
+     * androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7
+     * androidx.loader:loader:1.0.0
+     * androidx.privacysandbox.ads:ads-adservices:1.0.0-beta05 (+ ads-adservices-java:1.0.0-beta05)
+     * androidx.profileinstaller:profileinstaller:1.4.0
+     * androidx.recyclerview:recyclerview:1.3.0
+     * androidx.room:room-common:2.2.5 (transitive via androidx.work:work-runtime)
+     * androidx.room:room-runtime:2.2.5 (transitive via androidx.work:work-runtime)
+     * androidx.savedstate:savedstate:1.2.1 (+ savedstate-ktx:1.2.1)
+     * androidx.sqlite:sqlite:2.1.0 (+ sqlite-framework:2.1.0)
+     * androidx.startup:startup-runtime:1.1.1
+     * androidx.tracing:tracing:1.2.0
+     * androidx.vectordrawable:vectordrawable:1.1.0 (+ vectordrawable-animated:1.1.0)
+     * androidx.versionedparcelable:versionedparcelable:1.1.1
+     * androidx.viewpager:viewpager:1.0.0
+     * androidx.webkit:webkit:1.12.1
+     * androidx.work:work-runtime:2.7.0 (transitive via AdMob)
+
+2. Kotlin & JetBrains Runtime Libraries — Apache License 2.0
+   - Developer / Organization: JetBrains s.r.o. / JetBrains Team
+   - Official Reference: https://github.com/JetBrains/kotlin
+   - Copyright Notice: Copyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors
+   - Exact Resolved Artifacts & Versions:
+     * org.jetbrains.kotlin:kotlin-bom:1.8.0
+     * org.jetbrains.kotlin:kotlin-stdlib:2.2.10
+     * org.jetbrains.kotlin:kotlin-stdlib-common:2.2.10
+     * org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20
+     * org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20
+     * org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2
+     * org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2
+     * org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2
+     * org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2
+     * org.jetbrains.kotlinx:kotlinx-serialization-bom:1.8.0
+     * org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.0
+     * org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.0
+     * org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0
+     * org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.0
+     * org.jetbrains:annotations:23.0.0
+
+3. Google Java / Kotlin Support Libraries — Apache License 2.0
+   - Exact Resolved Artifacts & Versions:
+     * com.google.guava:guava:33.3.1-android — Google LLC / The Guava Authors — Apache-2.0
+     * com.google.guava:failureaccess:1.0.2 — Google LLC / The Guava Authors — Apache-2.0
+     * com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava — Google LLC — Apache-2.0
+     * com.google.errorprone:error_prone_annotations:2.28.0 — Google LLC — Apache-2.0
+     * com.google.j2objc:j2objc-annotations:3.0.0 — Google LLC / Tom Ball — Apache-2.0
+     * org.jspecify:jspecify:1.0.0 — JSpecify Authors / Google — Apache-2.0
+
+4. JSR-305 & Checker Framework (Transitive Annotations)
+   - com.google.code.findbugs:jsr305:3.0.2 — JSR-305 Expert Group —
+     Apache License 2.0 (Maven POM) / BSD 3-Clause (Google AAR embedded notice) — Copyright (c) 2007-2009, JSR305 expert group
+   - org.checkerframework:checker-qual:3.43.0 — Checker Framework Developers —
+     MIT License — Copyright 2004-present by the Checker Framework developers
+
+--------------------------------------------------------------------------------
+D. BUNDLED FONTS AND VECTOR ICONS
+--------------------------------------------------------------------------------
+
+1. Inter (app/src/main/res/font/inter.ttf)
+   - Version: 4.001;git-66647c0bb
+   - Developer / Copyright: Copyright 2016 The Inter Project Authors
+   - Official Reference: https://github.com/rsms/inter
+   - License Type: SIL Open Font License, Version 1.1
+   - Obligations: Retain copyright & OFL 1.1 text; do not sell font file standalone.
+
+2. JetBrains Mono (app/src/main/res/font/jetbrains_mono.ttf)
+   - Version: 2.211
+   - Developer / Copyright: Copyright 2020 The JetBrains Mono Project Authors
+   - Reserved Font Name: JetBrains Mono
+   - Official Reference: https://github.com/JetBrains/JetBrainsMono
+   - License Type: SIL Open Font License, Version 1.1
+   - Obligations: Retain copyright & OFL 1.1 text; do not sell font file standalone;
+     any modified version cannot use the Reserved Font Name without written permission.
+
+3. Space Grotesk Light (app/src/main/res/font/space_grotesk.ttf)
+   - Version: 2.000
+   - Developer / Copyright: Copyright 2020 The Space Grotesk Project Authors
+   - Official Reference: https://github.com/floriankarsten/space-grotesk
+   - License Type: SIL Open Font License, Version 1.1
+   - Obligations: Retain copyright & OFL 1.1 text; do not sell font file standalone.
+
+4. Roboto Medium (res/font/roboto_medium_numbers.ttf, bundled inside Media3 UI 1.6.1 AAR)
+   - Version: 2.137; 2017
+   - Developer / Copyright: Copyright 2011 Google Inc. All Rights Reserved.
+   - Official Reference: https://github.com/androidx/media
+   - License Type: Apache License 2.0
+
+5. Material Icons (Compose Material Icons Core & Extended 1.7.0)
+   - Coordinates: androidx.compose.material:material-icons-core:1.7.0,
+     androidx.compose.material:material-icons-extended:1.7.0
+   - Developer / Copyright: Google LLC / The Android Open Source Project
+   - License Type: Apache License 2.0
+
+--------------------------------------------------------------------------------
+E. PROPRIETARY GOOGLE SDKS & EMBEDDED NOTICES (NON-OPEN-SOURCE)
+--------------------------------------------------------------------------------
+
+The following 11 resolved Google AAR dependencies are governed by the proprietary
+Android Software Development Kit License Agreement (https://developer.android.com/studio/terms.html):
+  - com.google.android.gms:play-services-ads:25.5.0 (Google Mobile Ads SDK)
+  - com.google.android.gms:play-services-ads-api:25.5.0
+  - com.google.android.gms:play-services-ads-identifier:18.0.0
+  - com.google.android.gms:play-services-appset:16.0.1
+  - com.google.android.gms:play-services-base:18.0.0
+  - com.google.android.gms:play-services-basement:18.9.0
+  - com.google.android.gms:play-services-measurement-base:20.1.2
+  - com.google.android.gms:play-services-measurement-sdk-api:20.1.2
+  - com.google.android.gms:play-services-tasks:18.2.0
+  - com.google.android.ump:user-messaging-platform:4.0.0 (Google UMP Consent SDK)
+  - com.google.android.play:hsdp:2.0.1
+
+These Google AARs embed third_party_licenses.txt notices for 84 components:
+  - MIT License: Animal Sniffer (Copyright (c) 2008 Kohsuke Kawaguchi and codehaus.org),
+    Checker Framework Annotations / Utilities (Copyright 2004-present Checker Framework developers).
+  - BSD 3-Clause: JSR 305 (Copyright (c) 2007-2009, JSR305 expert group),
+    Protocol Buffers & Protocol Buffers for Java (Copyright 2008 Google Inc.),
+    chrome_sync (The Chromium Authors), kotlin BSD-3-Clause snippet (Google Inc.).
+  - Apache License 2.0: 48 AndroidX modules, Conscrypt, Dagger, Error Prone,
+    ExoPlayer, Google Auto, Gson, Guava JDK5/JDK7, HighwayHash, J2ObjC, JSR 250,
+    JSR 330, JSpecify, Jakarta Inject, JsInterop Annotations, Kotlin, Kotlin coroutines,
+    SafeParcelable library, Tink, Volley, android_build, apksig, archive_patcher,
+    customtabsclient, gsfclient, java_annotations, kotlinx_atomicfu,
+    kotlinx_serialization, mobiledatadownload, mp4parser, p2putils.
+
+--------------------------------------------------------------------------------
+F. UNVERIFIED / UNKNOWN LICENSE ASSETS (REQUIRES DEVELOPER VERIFICATION)
+--------------------------------------------------------------------------------
+
+The following bundled graphic/image files inside the project contain no embedded
+authorship, copyright, or license metadata in the repository (Status: UNVERIFIED):
+  1. app/src/main/res/drawable-nodpi/img_video_comparison.webp
+     (SHA-256 prefix: 525605bfe52b8bbb...; matches public/assets/aistudio/video_enhancement_comparison_525605bf.webp)
+  2. app/src/main/res/drawable-nodpi/video_enhancer_logo.webp
+     (SHA-256 prefix: 5be1143163ea61e8...)
+  3. app/src/main/ic_launcher-playstore.png
+  4. public/assets/aistudio/file_0000000097fc8211b844a95889728659_ace157c1.png
+  5. public/assets/aistudio/IMG-20261125-WA5934_e6313875.jpg
+
+Action Required: Confirm original ownership or commercial license rights for these
+assets before Play Store commercial release.
+
+================================================================================
+PART III — VERBATIM LICENSE TEXTS
+================================================================================
+
+================================================================================
+1. APACHE LICENSE, VERSION 2.0
+================================================================================
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+================================================================================
+2. APACHE LICENSE V2.0 WITH LLVM EXCEPTIONS (libc++_shared.so, NDK 27.2.12479018)
+================================================================================
+
+Governed by Apache License 2.0 (Section 1 above) plus the following LLVM
+Exceptions and Legacy Notices:
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 ("Combined Software") and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
+
+==============================================================================
+Legacy LLVM License (https://llvm.org/docs/DeveloperPolicy.html#legacy):
+==============================================================================
+The libc++ library is dual licensed under both the University of Illinois
+"BSD-Like" license and the MIT license. As a user of this code you may choose
+to use it under either license. As a contributor, you agree to allow your code
+to be used under both.
+
+University of Illinois/NCSA Open Source License
+
+Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT
+
+All rights reserved.
+
+Developed by:
+
+    LLVM Team
+
+    University of Illinois at Urbana-Champaign
+
+    http://llvm.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+with the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimers.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimers in the
+      documentation and/or other materials provided with the distribution.
+
+    * Neither the names of the LLVM Team, University of Illinois at
+      Urbana-Champaign, nor the names of its contributors may be used to
+      endorse or promote products derived from this Software without specific
+      prior written permission.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+SOFTWARE.
+
+================================================================================
+3. MIT LICENSE
+================================================================================
+
+Applies to:
+- KAIR / DnCNN (dncnn.onnx) — Copyright (c) 2019 Kai Zhang
+- Microsoft ONNX Runtime (1.20.0) — Copyright (c) Microsoft Corporation
+- Checker Framework (3.43.0) — Copyright 2004-present by the Checker Framework developers
+- Animal Sniffer — Copyright (c) 2008 Kohsuke Kawaguchi and codehaus.org
+- nlohmann/json — Copyright (c) 2013-2019 Niels Lohmann
+- dcleblanc/SafeInt — Copyright (c) 2018 Microsoft
+- Microsoft GSL — Copyright (c) 2015 Microsoft Corporation. All rights reserved.
+- HowardHinnant/date — per-file MIT notices (Howard Hinnant et al.)
+- Legacy libc++ dual-license option — Copyright (c) 2009-2014 contributors listed in CREDITS.TXT
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+4. BSD 3-CLAUSE LICENSES
+================================================================================
+
+4.1 Real-ESRGAN (xinntao/Real-ESRGAN — realesr_general_x4v3.onnx)
+--------------------------------------------------------------------------------
+Copyright (c) 2021, Xintao Wang
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+4.2 Protocol Buffers (protobuf — inside libonnxruntime.so, libopencv_java4.so, Google AARs)
+--------------------------------------------------------------------------------
+Copyright 2008 Google Inc.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+4.3 Google RE2 (inside libonnxruntime.so)
+--------------------------------------------------------------------------------
+Copyright (c) 2009 The RE2 Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+4.4 google/XNNPACK (inside libonnxruntime.so)
+--------------------------------------------------------------------------------
+Copyright (c) Facebook, Inc. and its affiliates. All rights reserved.
+Copyright 2019 Google LLC
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+ * Neither the name Facebook nor the names of its contributors may be used to
+   endorse or promote products derived from this software without specific
+   prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+4.5 NVIDIA Carotene (opencv/hal/carotene inside libopencv_java4.so)
+--------------------------------------------------------------------------------
+Copyright (C) 2014-2015, NVIDIA Corporation, all rights reserved.
+Third party copyrights are property of their respective owners.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+  * Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+  * Neither the names of the copyright holders nor the names of the contributors
+    may be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+This software is provided by the copyright holders and contributors "as is" and
+any express or implied warranties, including, but not limited to, the implied
+warranties of merchantability and fitness for a particular purpose are disclaimed.
+In no event shall copyright holders or contributors be liable for any direct,
+indirect, incidental, special, exemplary, or consequential damages
+(including, but not limited to, procurement of substitute goods or services;
+loss of use, data, or profits; or business interruption) however caused
+and on any theory of liability, whether in contract, strict liability,
+or tort (including negligence or otherwise) arising in any way out of
+the use of this software, even if advised of the possibility of such damage.
+
+4.6 libwebp (inside libopencv_java4.so)
+--------------------------------------------------------------------------------
+Copyright (c) 2010, Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+4.7 OpenEXR / IlmImf 2.3.0 (inside libopencv_java4.so)
+--------------------------------------------------------------------------------
+Copyright (c) 2006, Industrial Light & Magic, a division of Lucasfilm
+Entertainment Company Ltd.  Portions contributed and copyright held by
+others as indicated.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+    * Neither the name of Industrial Light & Magic nor the names of
+      any other contributors to this software may be used to endorse or
+      promote products derived from this software without specific prior
+      written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+4.8 Intel ITT API (3rdparty/ittnotify 3.25.4 inside libopencv_java4.so — BSD-3-Clause Elected)
+--------------------------------------------------------------------------------
+Copyright (C) 2005-2019 Intel Corporation
+SPDX-License-Identifier: GPL-2.0-only OR BSD-3-Clause
+(Elected License for Closed-Source Binary Distribution: BSD-3-Clause)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+4.9 JSR 305 (com.google.code.findbugs:jsr305:3.0.2)
+--------------------------------------------------------------------------------
+Copyright (c) 2007-2009, JSR305 expert group
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+* Neither the name of the JSR305 expert group nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+5. BSD 2-CLAUSE LICENSES
+================================================================================
+
+5.1 OpenJPEG 2.5.3 (inside libopencv_java4.so)
+--------------------------------------------------------------------------------
+Copyright (c) 2002-2014, Universite catholique de Louvain (UCL), Belgium
+Copyright (c) 2002-2014, Professor Benoit Macq
+Copyright (c) 2003-2014, Antonin Descampe
+Copyright (c) 2003-2009, Francois-Olivier Devaux
+Copyright (c) 2005, Herve Drolon, FreeImage Team
+Copyright (c) 2002-2003, Yannick Verschueren
+Copyright (c) 2001-2003, David Janssens
+Copyright (c) 2011-2012, Centre National d'Etudes Spatiales (CNES), France
+Copyright (c) 2012, CS Systemes d'Information, France
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS `AS IS'
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+5.2 pytorch/cpuinfo (inside libonnxruntime.so)
+--------------------------------------------------------------------------------
+Copyright (c) 2019 Google LLC
+Copyright (c) 2017-2018 Facebook Inc.
+Copyright (C) 2012-2017 Georgia Institute of Technology
+Copyright (C) 2010-2012 Marat Dukhan
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+6. MOZILLA PUBLIC LICENSE VERSION 2.0 (Eigen inside libonnxruntime.so)
+================================================================================
+
+Unmodified Eigen source code is available at:
+  https://gitlab.com/libeigen/eigen
+ONNX Runtime upstream build repository:
+  https://github.com/microsoft/onnxruntime
+
+Mozilla Public License Version 2.0
+==================================
+
+1. Definitions
+--------------
+1.1. "Contributor" means each individual or legal entity that creates,
+contributes to the creation of, or owns Covered Software.
+1.2. "Contributor Version" means the combination of the Contributions of others
+(if any) used by a Contributor and that particular Contributor's Contribution.
+1.3. "Contribution" means Covered Software of a particular Contributor.
+1.4. "Covered Software" means Source Code Form to which the initial Contributor
+has attached the notice in Exhibit A, the Executable Form of such Source Code
+Form, and Modifications of such Source Code Form, in each case including
+portions thereof.
+1.5. "Incompatible With Secondary Licenses" means (a) that the initial
+Contributor has attached the notice described in Exhibit B to the Covered
+Software; or (b) that the Covered Software was made available under the terms of
+version 1.1 or earlier of the License, but not also under the terms of a
+Secondary License.
+1.6. "Executable Form" means any form of the work other than Source Code Form.
+1.7. "Larger Work" means a work that combines Covered Software with other
+material, in a separate file or files, that is not Covered Software.
+1.8. "License" means this document.
+1.9. "Licensable" means having the right to grant, to the maximum extent
+possible, whether at the time of the initial grant or subsequently, any and all
+of the rights conveyed by this License.
+1.10. "Modifications" means any of the following: (a) any file in Source Code
+Form that results from an addition to, deletion from, or modification of the
+contents of Covered Software; or (b) any new file in Source Code Form that
+contains any Covered Software.
+1.11. "Patent Claims" of a Contributor means any patent claim(s), including
+without limitation, method, process, and apparatus claims, in any patent
+Licensable by such Contributor that would be infringed, but for the grant of the
+License, by the making, using, selling, offering for sale, having made, import,
+or transfer of either its Contributions or its Contributor Version.
+1.12. "Secondary License" means either the GNU General Public License, Version
+2.0, the GNU Lesser General Public License, Version 2.1, the GNU Affero General
+Public License, Version 3.0, or any later versions of those licenses.
+1.13. "Source Code Form" means the form of the work preferred for making
+modifications.
+1.14. "You" (or "Your") means an individual or a legal entity exercising rights
+under this License. For legal entities, "You" includes any entity that controls,
+is controlled by, or is under common control with You.
+
+2. License Grants and Conditions
+--------------------------------
+2.1. Grants: Each Contributor hereby grants You a world-wide, royalty-free,
+non-exclusive license: (a) under intellectual property rights (other than patent
+or trademark) Licensable by such Contributor to use, reproduce, make available,
+modify, display, perform, distribute, and otherwise exploit its Contributions,
+either on an unmodified basis, with Modifications, or as part of a Larger Work;
+and (b) under Patent Claims of such Contributor to make, use, sell, offer for
+sale, have made, import, and otherwise transfer either its Contributions or its
+Contributor Version.
+2.2. Effective Date: The licenses granted in Section 2.1 with respect to any
+Contribution become effective for each Contribution on the date the Contributor
+first distributes such Contribution.
+2.3. Limitations on Grant Scope: The licenses granted in this Section 2 are the
+only rights granted under this License. No additional rights or licenses will be
+implied from the distribution or licensing of Covered Software under this License.
+2.4. Subsequent Licenses: No Contributor makes additional grants as a result of
+Your choice to distribute the Covered Software under a subsequent version of
+this License or under the terms of a Secondary License.
+2.5. Representation: Each Contributor represents that the Contributor believes
+its Contributions are its original creation(s) or it has sufficient rights to
+grant the rights to its Contributions conveyed by this License.
+2.6. Fair Use: This License is not intended to limit any rights You have under
+applicable copyright doctrines of fair use, fair dealing, or other equivalents.
+2.7. Conditions: Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses
+granted in Section 2.1.
+
+3. Responsibilities
+-------------------
+3.1. Distribution of Source Code Form: All distribution of Covered Software in
+Source Code Form, including any Modifications that You create or to which You
+contribute, must be under the terms of this License.
+3.2. Distribution of Executable Form: If You distribute Covered Software in
+Executable Form then: (a) such Covered Software must also be made available in
+Source Code Form, as described in Section 3.1, and You must inform recipients
+of the Executable Form how they can obtain a copy of such Source Code Form by
+reasonable means in a timely manner, at a charge no more than the cost of
+distribution to the recipient; and (b) You may distribute such Executable Form
+under the terms of this License, or sublicense it under different terms,
+provided that the license for the Executable Form does not attempt to limit or
+alter the recipients' rights in the Source Code Form under this License.
+3.3. Distribution of a Larger Work: You may create and distribute a Larger Work
+under terms of Your choice, provided that You also comply with the requirements
+of this License for the Covered Software.
+3.4. Notices: You may not remove or alter the substance of any license notices
+(including copyright notices, patent notices, disclaimers of warranty, or
+limitations of liability) contained within the Source Code Form of the Covered
+Software.
+3.5. Application of Additional Terms: You may choose to offer, and to charge a
+fee for, warranty, support, indemnity or liability obligations to one or more
+recipients of Covered Software, on Your behalf alone.
+
+4. Inability to Comply Due to Statute or Regulation
+---------------------------------------------------
+If it is impossible for You to comply with any of the terms of this License
+with respect to some or all of the Covered Software due to statute, judicial
+order, or regulation then You must comply with the terms of this License to the
+maximum extent possible and describe the limitations and the code they affect.
+
+5. Termination
+--------------
+The rights granted under this License will terminate automatically if You fail
+to comply with any of its terms (subject to cure within 30 days after becoming
+aware of non-compliance).
+
+6. Disclaimer of Warranty
+-------------------------
+Covered Software is provided under this License on an "as is" basis, without
+warranty of any kind, either expressed, implied, or statutory, including, without
+limitation, warranties that the Covered Software is free of defects,
+merchantable, fit for a particular purpose or non-infringing.
+
+7. Limitation of Liability
+--------------------------
+Under no circumstances and under no legal theory, whether tort (including
+negligence), contract, or otherwise, shall any Contributor, or anyone who
+distributes Covered Software as permitted above, be liable to You for any
+direct, indirect, special, incidental, or consequential damages of any
+character including, without limitation, damages for lost profits, loss of
+goodwill, work stoppage, computer failure or malfunction, or any and all other
+commercial damages or losses, even if such party shall have been informed of the
+possibility of such damages.
+
+8. Litigation
+-------------
+Any litigation relating to this License may be brought only in the courts of a
+jurisdiction where the defendant maintains its principal place of business.
+
+9. Miscellaneous
+----------------
+This License represents the complete agreement concerning the subject matter
+hereof. Official full text: https://www.mozilla.org/en-US/MPL/2.0/
+
+10. Versions of the License
+---------------------------
+Mozilla Foundation is the license steward. You may publish or distribute Covered
+Software under the version of this License under which You received it, or under
+any subsequent version published by the license steward.
+
+================================================================================
+7. libjpeg-turbo & INDEPENDENT JPEG GROUP (IJG) LICENSE (OpenCV 4.12.0)
+================================================================================
+
+Mandatory Statement: This software is based in part on the work of the
+Independent JPEG Group.
+
+The Modified (3-clause) BSD License
+===================================
+Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.
+Copyright (C)2015 Viktor Szathmary.  All Rights Reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+- Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+- Neither the name of the libjpeg-turbo Project nor the names of its
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS",
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+Independent JPEG Group (README.ijg)
+===================================
+This software is copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding.
+All Rights Reserved except as specified below.
+
+Permission is hereby granted to use, copy, modify, and distribute this
+software (or portions thereof) for any purpose, without fee, subject to these
+conditions:
+(1) If any part of the source code for this software is distributed, then this
+README file must be included, with this copyright and no-warranty notice
+unaltered; and any additions, deletions, or changes to the original files
+must be clearly indicated in accompanying documentation.
+(2) If only executable code is distributed, then the accompanying
+documentation must state that "this software is based in part on the work of the
+Independent JPEG Group".
+(3) Permission for use of this software is granted only if the user accepts
+full responsibility for any undesirable consequences; the authors accept
+NO LIABILITY for damages of any kind.
+
+================================================================================
+8. PNG REFERENCE LIBRARY LICENSE VERSION 2 (libpng 1.6.43 in OpenCV 4.12.0)
+================================================================================
+
+ * Copyright (c) 1995-2024 The PNG Reference Library Authors.
+ * Copyright (c) 2018-2024 Cosmin Truta.
+ * Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.
+ * Copyright (c) 1996-1997 Andreas Dilger.
+ * Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.
+
+The software is supplied "as is", without warranty of any kind,
+express or implied, including, without limitation, the warranties
+of merchantability, fitness for a particular purpose, title, and
+non-infringement. In no event shall the Copyright owners, or
+anyone distributing the software, be liable for any damages or
+other liability, whether in contract, tort or otherwise, arising
+from, out of, or in connection with the software, or the use or
+other dealings in the software, even if advised of the possibility
+of such damage.
+
+Permission is hereby granted to use, copy, modify, and distribute
+this software, or portions hereof, for any purpose, without fee,
+subject to the following restrictions:
+ 1. The origin of this software must not be misrepresented; you
+    must not claim that you wrote the original software. If you
+    use this software in a product, an acknowledgment in the product
+    documentation would be appreciated, but is not required.
+ 2. Altered source versions must be plainly marked as such, and must
+    not be misrepresented as being the original software.
+ 3. This Copyright notice may not be removed or altered from any
+    source or altered source distribution.
+
+================================================================================
+9. libtiff LICENSE (4.6.0 in OpenCV 4.12.0)
+================================================================================
+
+Copyright (c) 1988-1997 Sam Leffler
+Copyright (c) 1991-1997 Silicon Graphics, Inc.
+
+Permission to use, copy, modify, distribute, and sell this software and
+its documentation for any purpose is hereby granted without fee, provided
+that (i) the above copyright notices and this permission notice appear in
+all copies of the software and related documentation, and (ii) the names of
+Sam Leffler and Silicon Graphics may not be used in any advertising or
+publicity relating to the software without the specific, prior written
+permission of Sam Leffler and Silicon Graphics.
+
+THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND,
+EXPRESS, IMPLIED, OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY
+WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR
+ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF
+LIABILITY, ARISING IN ANY WAY OUT OF THE USE OR PERFORMANCE
+OF THIS SOFTWARE.
+
+================================================================================
+10. zlib LICENSE (1.3.0.1 referenced in OpenCV 4.12.0)
+================================================================================
+
+ (C) 1995-2022 Jean-loup Gailly and Mark Adler
+
+  This software is provided 'as-is', without any express or implied
+  warranty. In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+================================================================================
+11. SIL OPEN FONT LICENSE, VERSION 1.1 (Inter, JetBrains Mono, Space Grotesk)
+================================================================================
+
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright (c) 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+  Reserved Font Name: JetBrains Mono
+Copyright (c) 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION AND CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, copy, modify, merge, publish,
+distribute, and sell modified and unmodified copies of the Font Software,
+subject to the following conditions:
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE FONT SOFTWARE.
+
+================================================================================
+12. ANDROID SOFTWARE DEVELOPMENT KIT LICENSE AGREEMENT (PROPRIETARY SDKS)
+================================================================================
+
+Applies to Google Play Services / Google Mobile Ads SDK (25.5.0) / User
+Messaging Platform (4.0.0) / Play HSDP (2.0.1) AARs and Android SDK APIs.
+Official License URL: https://developer.android.com/studio/terms.html
+Key conditions: Proprietary license permitting use solely for compatible
+implementations of Android, prohibiting reverse engineering/decompilation of
+SDK components, requiring preservation of proprietary notices, and requiring
+legally adequate privacy notices and user consent where applicable.

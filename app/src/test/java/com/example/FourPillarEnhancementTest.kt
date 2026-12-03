@@ -293,11 +293,11 @@ class FourPillarEnhancementTest {
             maeOpticalFlow < maeNaiveHold * 0.55
         )
 
-        // Cadence doubling checks
-        assertTrue(MotionSmoothMath.shouldInterpolateCadence(15.0, allowInterpolation = true))
-        assertTrue(MotionSmoothMath.shouldInterpolateCadence(24.0, allowInterpolation = true))
+        // Strict original FPS preservation: never interpolate cadence or alter output FPS
+        assertFalse(MotionSmoothMath.shouldInterpolateCadence(15.0, allowInterpolation = true))
+        assertFalse(MotionSmoothMath.shouldInterpolateCadence(24.0, allowInterpolation = true))
         assertFalse(MotionSmoothMath.shouldInterpolateCadence(30.0, allowInterpolation = true))
-        assertEquals(48.0, MotionSmoothMath.targetOutputFps(24.0, cadenceInterpolated = true), 0.01)
+        assertEquals(24.0, MotionSmoothMath.targetOutputFps(24.0, cadenceInterpolated = true), 0.01)
         assertEquals(30.0, MotionSmoothMath.targetOutputFps(30.0, cadenceInterpolated = false), 0.01)
 
         // VFR dropped frame detection + PTS preservation (exact duration lock)
@@ -390,55 +390,47 @@ class FourPillarEnhancementTest {
             deviceCapacityScore = caps.processingCapacityScore
         )
 
-        // Run combined Color + Smoothness + Governor simulation across 15 motion frames (96x64)
+        // Run combined Color + Smoothness + Governor simulation across 15 motion frames (96x64) with exact 1:1 FPS lock
         val w = 96
         val h = 64
         val t0 = System.nanoTime()
-        var prevFrame: IntArray? = null
         var producedFrames = 0
         var interpCount = 0
         for (i in 0 until 15) {
             val currRaw = synthesizeMovingScene(w, h, shiftX = i * 2, shiftY = i)
             val currColor = ColorMath.enhanceArgbFrameCopy(currRaw, params)
             governor.decisionForFrame(i, isSceneCut = (i == 0), forceLightweight = false)
-            if (prevFrame != null && MotionSmoothMath.shouldInterpolateCadence(meta24fps.fps, params.allowFrameInterpolation)) {
-                val midRaw = MotionSmoothMath.synthesizeMidpointArgb(prevFrame, currRaw, w, h, alpha = 0.5f)
-                val midColor = ColorMath.enhanceArgbFrameCopy(midRaw, params)
-                assertEquals(w * h, midColor.size)
-                interpCount++
-                producedFrames++
-            }
-            prevFrame = currRaw
+            assertFalse(MotionSmoothMath.shouldInterpolateCadence(meta24fps.fps, params.allowFrameInterpolation))
             producedFrames++
             assertEquals(w * h, currColor.size)
         }
         val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
         val report = logger.buildReport(
             totalMs = elapsedMs.roundToInt().toLong(),
-            executionProvider = "SR:GPU • DN:NPU • Face:CPU",
+            executionProvider = "SR:GPU • DN:NPU",
             benchmarkSummary = "4-Pillar JVM Integration",
-            codecUsed = "H.265 (Hardware)",
+            codecUsed = "H.264 (Hardware)",
             initialTileSize = out4x.aiTileSize,
             finalTileSize = out4x.aiTileSize,
             framesProcessed = producedFrames,
             recoveredFrames = 0,
             analysisReusedFromCache = true,
-            upscaleScaleLabel = "3.0x",
+            upscaleScaleLabel = "1.5x",
             interpolatedFramesCount = interpCount,
             stutterRepairsCount = 0,
             colorEnhancedFrames = producedFrames,
-            smoothnessModeLabel = "24.0 -> 48.0 fps Optical Flow"
+            smoothnessModeLabel = "24.0 fps (Original FPS Preserved)"
         )
 
-        assertEquals(29, report.framesProcessed)
-        assertEquals(14, report.interpolatedFramesCount)
-        assertEquals(29, report.colorEnhancedFrames)
+        assertEquals(15, report.framesProcessed)
+        assertEquals(0, report.interpolatedFramesCount)
+        assertEquals(15, report.colorEnhancedFrames)
         assertTrue(elapsedMs < 3_000.0)
 
         println(
             String.format(
                 Locale.US,
-                "[PILLAR4_BENCHMARK] 15->29 frames (96x64 Color+OpticalFlow) completed in %.1f ms (%.2f ms/output-frame); 2K output=%dx%d (%d tiles)",
+                "[PILLAR4_BENCHMARK] 15->15 frames @ 24.0fps (96x64 Color+Lock) completed in %.1f ms (%.2f ms/output-frame); 2K output=%dx%d (%d tiles)",
                 elapsedMs, elapsedMs / producedFrames.toDouble(), out4x.width, out4x.height, grid4x.totalTiles
             )
         )

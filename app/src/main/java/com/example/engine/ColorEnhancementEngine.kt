@@ -165,14 +165,14 @@ object ColorMath {
         val blacksAmt = params.blacksCrush.toDouble().coerceIn(0.0, 0.15)
         if (blacksAmt > 0.001 && x < 0.25) {
             val w = ((0.25 - x) / 0.25).pow(1.6)
-            x = (x - w * blacksAmt * 0.11).coerceAtLeast(0.0)
+            x = (x - w * blacksAmt * 0.26).coerceAtLeast(0.0)
         }
 
         val shadowsAmt = params.shadowsLift.toDouble().coerceIn(0.0, 0.25)
         if (shadowsAmt > 0.001) {
-            val d = (x - 0.25) / 0.141
-            val w = exp(-0.5 * d * d) * (x / 0.094).coerceAtMost(1.0)
-            x += w * shadowsAmt * 0.372
+            val d = (x - 0.28) / 0.141
+            val w = exp(-0.5 * d * d) * (x / 0.14).coerceIn(0.0, 1.0)
+            x += w * shadowsAmt * 0.24
         }
 
         val brillianceAmt = params.brillianceStrength.toDouble().coerceIn(0.0, 0.30)
@@ -184,7 +184,7 @@ object ColorMath {
         val contrast = params.contrastGain.toDouble().coerceIn(0.80, 1.35)
         x = x.coerceIn(0.0, 1.0)
         if (contrast >= 1.0) {
-            val sFactor = ((contrast - 1.0) * 2.0).coerceIn(0.0, 1.0)
+            val sFactor = ((contrast - 1.0) * 2.5).coerceIn(0.0, 1.0)
             val sCurve = x * x * (3.0 - 2.0 * x)
             x = x * (1.0 - sFactor) + sCurve * sFactor
             if (contrast > 1.5) {
@@ -200,7 +200,7 @@ object ColorMath {
         if (whitesAmt > 0.001) {
             val d = (x - 0.753) / 0.118
             val taper = ((1.0 - x) / 0.11).coerceIn(0.0, 1.0)
-            x += exp(-0.5 * d * d) * taper * whitesAmt * 0.294
+            x += exp(-0.5 * d * d) * taper * whitesAmt * 0.34
         }
 
         val hlCompress = params.exposureHighlightCompress.toDouble().coerceIn(0.0, 0.40)

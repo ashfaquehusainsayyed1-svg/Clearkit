@@ -336,7 +336,7 @@ data class AdaptiveAdjustmentParams(
     val skinToneProtection: Boolean = true,
     val enableSmoothness: Boolean = true,
     val motionSmoothStrength: Float = 0.45f,
-    val allowFrameInterpolation: Boolean = true,
+    val allowFrameInterpolation: Boolean = false,
     val adjustmentSummary: String,
     val dehazeBlackLift: Float = 0f   // 0..6.0 luma levels lifted from 5th-percentile dark floor
 )
@@ -401,7 +401,7 @@ data class EngineDiagnosticsReport(
     val interpolatedFramesCount: Int = 0,
     val stutterRepairsCount: Int = 0,
     val colorEnhancedFrames: Int = 0,
-    val smoothnessModeLabel: String = "Flow + VFR Stabilized",
+    val smoothnessModeLabel: String = "Original FPS Preserved",
     val dncnnFramesProcessed: Int = 0,
     val dncnnAsyncPrefetchHits: Int = 0,
     val warnings: List<String> = emptyList()

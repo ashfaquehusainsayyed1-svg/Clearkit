@@ -167,7 +167,7 @@ object ResolutionCalculator {
         bpp: Float,
         useH265: Boolean
     ): Int {
-        val clampedFps = fps.coerceIn(15.0, 60.0)
+        val clampedFps = fps.coerceIn(1.0, 240.0)
         val pixels = width.toDouble() * height.toDouble()
         val areaRatio = (pixels / REFERENCE_HD_AREA).coerceAtLeast(0.18)
         val perceptualDensityScale = if (areaRatio > 1.0) {
@@ -186,7 +186,7 @@ object ResolutionCalculator {
         fps: Double,
         bpp: Float
     ): Int {
-        val clampedFps = fps.coerceIn(15.0, 60.0)
+        val clampedFps = fps.coerceIn(1.0, 240.0)
         return (width.toDouble() * height.toDouble() * clampedFps * bpp).roundToInt()
             .coerceIn(3_000_000, 65_000_000)
     }

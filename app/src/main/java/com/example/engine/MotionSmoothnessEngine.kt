@@ -29,27 +29,27 @@ object MotionSmoothMath {
 
     fun estimateMedianFrameIntervalUs(timestampsUs: List<Long>, fallbackFps: Double): Long {
         if (timestampsUs.size < 2) {
-            return (1_000_000.0 / fallbackFps.coerceIn(10.0, 120.0)).roundToLong()
+            return (1_000_000.0 / fallbackFps.coerceIn(1.0, 240.0)).roundToLong()
         }
         val deltas = ArrayList<Long>(timestampsUs.size - 1)
         for (i in 1 until timestampsUs.size) {
             val d = timestampsUs[i] - timestampsUs[i - 1]
-            if (d in 4_000L..250_000L) deltas.add(d)
+            if (d in 2_000L..1_000_000L) deltas.add(d)
         }
         if (deltas.isEmpty()) {
-            return (1_000_000.0 / fallbackFps.coerceIn(10.0, 120.0)).roundToLong()
+            return (1_000_000.0 / fallbackFps.coerceIn(1.0, 240.0)).roundToLong()
         }
         deltas.sort()
         return deltas[deltas.size / 2]
     }
 
     fun shouldInterpolateCadence(sourceFps: Double, allowInterpolation: Boolean): Boolean {
-        return allowInterpolation && sourceFps in 8.0..LOW_FPS_INTERPOLATION_THRESHOLD
+        // Strict FPS preservation: never add, drop, or interpolate frames in any mode.
+        return false
     }
 
-    fun targetOutputFps(sourceFps: Double, cadenceInterpolated: Boolean): Double {
-        val safe = sourceFps.coerceIn(10.0, 120.0)
-        return if (cadenceInterpolated) (safe * 2.0).coerceAtMost(60.0) else safe
+    fun targetOutputFps(sourceFps: Double, cadenceInterpolated: Boolean = false): Double {
+        return sourceFps.coerceIn(1.0, 240.0)
     }
 
     fun detectDroppedFrameGap(prevPtsUs: Long, currPtsUs: Long, medianStepUs: Long): Int {
@@ -363,9 +363,9 @@ class MotionSmoothnessEngine {
         val blended = jitterBlended ?: Mat().also { jitterBlended = it }
         Core.absdiff(bgr, prev, diff)
         Imgproc.cvtColor(diff, grayDiff, Imgproc.COLOR_BGR2GRAY)
-        // Only blend tiny flicker differences (< 9 luma levels) so rapid motion never trails/ghosts
-        Imgproc.threshold(grayDiff, mask, 9.0, 255.0, Imgproc.THRESH_BINARY_INV)
-        val alpha = (strength.toDouble() * 0.24).coerceIn(0.05, 0.20)
+        // Only blend tiny shimmer (< 4.5 luma levels) at low alpha so fine textures and motion never smudge or trail
+        Imgproc.threshold(grayDiff, mask, 4.5, 255.0, Imgproc.THRESH_BINARY_INV)
+        val alpha = (strength.toDouble() * 0.14).coerceIn(0.03, 0.10)
         Core.addWeighted(bgr, 1.0 - alpha, prev, alpha, 0.0, blended)
         blended.copyTo(bgr, mask)
         bgr.copyTo(prev)
