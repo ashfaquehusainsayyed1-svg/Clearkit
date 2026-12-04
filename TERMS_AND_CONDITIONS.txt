@@ -2,7 +2,7 @@ TERMS AND CONDITIONS FOR CLEARKIT
 
 Effective Date: 04 October 2026
 Last Updated Date: 04 October 2026
-Application Name: ClearKit (Android Package ID: com.aistudio.luminasr.k7m4x)
+Application Name: ClearKit (Android Package ID: com.ashfaque.clearkit)
 Developer Contact Email: ashfaquehusainsayyed1@gmail.com
 
 ================================================================================
