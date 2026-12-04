@@ -167,17 +167,28 @@ class BackNavigationTest {
     }
 
     @Test
-    fun `back closes InternetRequiredDialog before showing exit confirmation`() {
+    fun `selecting quality presets updates mode without triggering ads and settings shows privacy preferences`() {
         dismissSplashAndIdle()
 
+        // Tapping HD or 2K preset must NEVER show an internet/ad dialog
         composeRule.onNodeWithTag("mode_button_hd").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Internet Required").assertIsDisplayed()
+        composeRule.onNodeWithTag("internet_required_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("rewarded_unlock_dialog").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("mode_button_two_k").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("internet_required_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("rewarded_unlock_dialog").assertDoesNotExist()
+
+        // Settings dialog exposes Privacy & Ad Preferences
+        composeRule.onNodeWithTag("settings_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hardware_diagnostics_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("privacy_preferences_button").performScrollTo().assertIsDisplayed()
 
         pressSystemBack()
         assertFalse(composeRule.activity.isFinishing)
-        composeRule.onNodeWithText("Internet Required").assertDoesNotExist()
-        composeRule.onNodeWithTag("exit_confirmation_dialog").assertDoesNotExist()
-        composeRule.onNodeWithTag("select_video_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("hardware_diagnostics_dialog").assertDoesNotExist()
     }
 }

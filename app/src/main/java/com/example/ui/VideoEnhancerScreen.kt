@@ -114,12 +114,17 @@ import com.example.ui.theme.SubtleSteel
 fun VideoEnhancerScreen(
     uiState: MainUiState,
     navigation: AppNavigationController = rememberAppNavigation(),
+    isPrivacyOptionsRequired: Boolean = false,
     onRequestExit: () -> Unit = {},
     onVideoSelected: (Uri) -> Unit,
-    onStartWithAd: (String) -> Unit,
+    onSelectMode: (EnhancementMode) -> Unit,
+    onStartEnhancement: () -> Unit,
+    onSaveToGallery: () -> Unit,
+    onExportAs: () -> Unit,
     onCancelEnhancement: () -> Unit,
     onDismissError: () -> Unit,
-    onRebenchmarkHardware: () -> Unit = {}
+    onRebenchmarkHardware: () -> Unit = {},
+    onOpenPrivacyPreferences: () -> Unit = {}
 ) {
     // Zero-permission Photo Picker for video selection (Google Play compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -196,20 +201,22 @@ fun VideoEnhancerScreen(
                     enhancementResult = uiState.enhancementResult
                 )
 
-                // 3. Four Enhancement Quality Buttons: HD, HD+, FHD, 2K (all wired to startWithAd)
+                // 3. Four Enhancement Quality Buttons: HD, HD+, FHD, 2K (pure preset selection; zero ads)
                 EnhancementModesSection(
                     selectedMode = uiState.selectedMode,
                     isProcessing = uiState.isProcessing,
-                    onSelectMode = { mode -> onStartWithAd(mode.label) }
+                    onSelectMode = onSelectMode
                 )
 
-                // 4. Start Enhancement / Cancel (wired to startWithAd)
+                // 4. Start Enhancement / Cancel (HD free offline; HD+/FHD/2K via explicit Rewarded Ad opt-in)
                 StartEnhancementSection(
                     canStart = uiState.selectedVideo != null && !uiState.isProcessing,
                     isProcessing = uiState.isProcessing,
                     selectedMode = uiState.selectedMode,
+                    isModeUnlocked = !uiState.selectedMode.requiresRewardedUnlock ||
+                        uiState.selectedMode in uiState.unlockedModesForCurrentVideo,
                     outputDims = uiState.computedOutputDimensions[uiState.selectedMode],
-                    onStart = { onStartWithAd("ENHANCE") },
+                    onStart = onStartEnhancement,
                     onCancel = onCancelEnhancement
                 )
 
@@ -221,7 +228,7 @@ fun VideoEnhancerScreen(
                     ProcessingProgressSection(progress = uiState.progress)
                 }
 
-                // 6. Clean Summary & Save Enhanced Video (wired to startWithAd)
+                // 6. Clean Summary & Save Enhanced Video (non-blocking save/export)
                 AnimatedVisibility(visible = uiState.enhancementResult != null) {
                     uiState.enhancementResult?.let { result ->
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -229,8 +236,8 @@ fun VideoEnhancerScreen(
                             SaveEnhancedVideoSection(
                                 isSaving = uiState.isSavingToGallery,
                                 saveMessage = uiState.saveSuccessMessage,
-                                onSaveToGallery = { onStartWithAd("DOWNLOAD") },
-                                onExportAs = { onStartWithAd("EXPORT") }
+                                onSaveToGallery = onSaveToGallery,
+                                onExportAs = onExportAs
                             )
                         }
                     }
@@ -246,7 +253,9 @@ fun VideoEnhancerScreen(
             health = uiState.engineHealth,
             isProcessing = uiState.isProcessing,
             isOptimizing = uiState.isBenchmarkingHardware,
+            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
             onOptimize = onRebenchmarkHardware,
+            onOpenPrivacyPreferences = onOpenPrivacyPreferences,
             onOpenAbout = { navigation.navigateTo(AppRoute.Licenses) },
             onDismiss = { navigation.popBack() }
         )
@@ -626,6 +635,7 @@ private fun StartEnhancementSection(
     canStart: Boolean,
     isProcessing: Boolean,
     selectedMode: EnhancementMode,
+    isModeUnlocked: Boolean,
     outputDims: OutputDimensions?,
     onStart: () -> Unit,
     onCancel: () -> Unit
@@ -649,29 +659,43 @@ private fun StartEnhancementSection(
             )
         }
     } else {
-        Button(
-            onClick = onStart,
-            enabled = canStart,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = CyanMaster,
-                contentColor = StudioObsidian,
-                disabledContainerColor = StudioSurfaceElevated,
-                disabledContentColor = SubtleSteel
-            ),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp)
-                .testTag("start_enhancement_button")
-        ) {
-            Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            val resolutionLabel = outputDims?.let { " • ${it.label}" } ?: ""
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = onStart,
+                enabled = canStart,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyanMaster,
+                    contentColor = StudioObsidian,
+                    disabledContainerColor = StudioSurfaceElevated,
+                    disabledContentColor = SubtleSteel
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("start_enhancement_button")
+            ) {
+                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                val resolutionLabel = outputDims?.let { " • ${it.label}" } ?: ""
+                Text(
+                    text = "${stringResource(R.string.action_start_enhancement)} • ${selectedMode.title}$resolutionLabel",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
-                text = "${stringResource(R.string.action_start_enhancement)} • ${selectedMode.title}$resolutionLabel",
-                style = MaterialTheme.typography.labelLarge,
+                text = if (isModeUnlocked) {
+                    "${selectedMode.title} ready offline without ads"
+                } else {
+                    "HD is free offline • ${selectedMode.title} unlocks via short rewarded ad"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MutedSteel,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
     }
@@ -982,7 +1006,9 @@ private fun PerformanceSettingsDialog(
     health: EngineHealthStatus?,
     isProcessing: Boolean,
     isOptimizing: Boolean,
+    isPrivacyOptionsRequired: Boolean,
     onOptimize: () -> Unit,
+    onOpenPrivacyPreferences: () -> Unit,
     onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1076,6 +1102,30 @@ private fun PerformanceSettingsDialog(
                             color = MutedSteel
                         )
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenPrivacyPreferences,
+                    border = BorderStroke(1.dp, StudioBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("privacy_preferences_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = if (isPrivacyOptionsRequired) CyanMaster else MutedSteel,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_privacy_preferences),
+                        color = if (isPrivacyOptionsRequired) CyanMaster else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(

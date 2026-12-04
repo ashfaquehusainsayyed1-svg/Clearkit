@@ -27,6 +27,10 @@ class VideoEnhancerViewModel(application: Application) : AndroidViewModel(applic
         coordinator.selectMode(mode)
     }
 
+    fun onRewardUnlockedMode(mode: EnhancementMode) {
+        coordinator.markModeUnlockedByReward(mode)
+    }
+
     fun onStartEnhancement() {
         coordinator.startEnhancementViaForegroundService(getApplication())
     }

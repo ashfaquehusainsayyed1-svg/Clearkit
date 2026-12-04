@@ -178,7 +178,7 @@
     <section id="p1">
       <h2>1. Introduction</h2>
       <p>This Privacy Policy explains how <strong>ClearKit</strong> handles information when you use the ClearKit Android application. We are committed to transparency and accuracy regarding what happens on your device, what permissions are requested, and how third-party advertising SDKs operate.</p>
-      <p>ClearKit is architected so that <strong>all video enhancement and AI processing happen directly on your Android device</strong>. The Developer does not operate user accounts, cloud media servers, or proprietary tracking databases. However, ClearKit integrates the <strong>Google Mobile Ads SDK (AdMob)</strong> and <strong>Google User Messaging Platform (UMP) SDK</strong> to display an interstitial advertisement prior to starting each video enhancement job, which involves network communication with Google's advertising services.</p>
+      <p>ClearKit is architected so that <strong>all video enhancement and AI processing happen directly on your Android device</strong>. The Developer does not operate user accounts, cloud media servers, or proprietary tracking databases. ClearKit integrates the <strong>Google Mobile Ads SDK (AdMob)</strong> and <strong>Google User Messaging Platform (UMP) SDK</strong> to gather regional ad consent and present optional Rewarded Ads (to unlock HD+, FHD, or 2K presets) and frequency-capped Interstitial Ads during export, which involves network communication with Google's advertising services when online.</p>
     </section>
 
     <section id="p2">
@@ -265,8 +265,8 @@
       <h2>10. Offline and On-Device Processing</h2>
       <p>It is important to understand the distinction between media processing and ad gating in ClearKit:</p>
       <ul>
-        <li><strong>100% On-Device Media Pipeline:</strong> Decoding, quality analysis, AI denoising, AI super-resolution, GPU shader filtering, video encoding, audio muxing, before/after comparison playback, and gallery saving all happen offline on your device without sending media to any server.</li>
-        <li><strong>Internet Check Before Enhancement Starts:</strong> Before starting a video enhancement job, ClearKit checks whether an internet connection is available and requires an interstitial advertisement (served by Google Mobile Ads) to load and display first. Therefore, an active internet connection is currently required at the moment you start an enhancement job.</li>
+        <li><strong>100% On-Device Media Pipeline &amp; Offline HD:</strong> Decoding, quality analysis, AI denoising, AI super-resolution, GPU shader filtering, video encoding, audio muxing, before/after comparison playback, and gallery saving all happen offline on your device without sending media to any server. Standard <strong>HD</strong> enhancement and saving already-enhanced videos work completely offline without watching ads.</li>
+        <li><strong>Optional Online Rewarded Unlock:</strong> Choosing to unlock higher resolution modes (<strong>HD+</strong>, <strong>FHD</strong>, or <strong>2K</strong>) via a Rewarded Ad requires an active internet connection so Google Mobile Ads can load and verify the rewarded video ad. If offline, you may connect to the internet or switch immediately to free offline HD.</li>
       </ul>
     </section>
 
@@ -292,8 +292,8 @@
             <tr>
               <td>Google Mobile Ads SDK (<code>play-services-ads:25.5.0</code>) &amp; Play Services support modules</td>
               <td>Google LLC</td>
-              <td>Pre-enhancement interstitial advertising</td>
-              <td>Connects to Google ad servers; may collect IP address, Advertising ID, App Set ID, device info, ad interactions, and diagnostics.</td>
+              <td>Optional Rewarded Ads (unlock HD+/FHD/2K) &amp; frequency-capped export Interstitial Ads</td>
+              <td>Connects to Google ad servers only after UMP consent permits (`canRequestAds`); may collect IP address, Advertising ID, App Set ID, device info, ad interactions, and diagnostics.</td>
             </tr>
             <tr>
               <td>Google User Messaging Platform (<code>user-messaging-platform:4.0.0</code>)</td>
@@ -316,14 +316,14 @@
     <section id="p13">
       <h2>13. Advertising and Analytics Data</h2>
       <ul>
-        <li><strong>Advertising:</strong> ClearKit displays interstitial ads provided by Google AdMob before video enhancement begins. Depending on your region, Android device settings, and consent choices, Google AdMob may serve personalized or non-personalized ads using the Android Advertising ID, App Set ID, IP-derived approximate location, and ad interaction metrics (impressions, clicks, video completion, fraud prevention).</li>
+        <li><strong>Advertising:</strong> ClearKit uses Google AdMob for optional Rewarded Ads (when you choose to watch an ad to unlock HD+, FHD, or 2K enhancement) and frequency-capped Interstitial Ads when saving/exporting (subject to a minimum 3-minute cooldown and never blocking offline saves). Depending on your region, Android device settings, and UMP consent choices, Google AdMob may serve personalized or non-personalized ads using the Android Advertising ID, App Set ID, IP-derived approximate location, and ad interaction metrics (impressions, clicks, video completion, fraud prevention).</li>
         <li><strong>Analytics &amp; Crash Reporting:</strong> ClearKit does <strong>not</strong> integrate Google Analytics for Firebase, Firebase Crashlytics, or other standalone third-party analytics trackers. Basic diagnostic and measurement APIs bundled transitively with Google Play Services Ads (<code>play-services-measurement-base</code>, <code>play-services-measurement-sdk-api</code>) operate solely as part of the Google Mobile Ads SDK.</li>
       </ul>
     </section>
 
     <section id="p14">
       <h2>14. Internet and Network Usage</h2>
-      <p>ClearKit checks network connectivity state via Android's <code>ConnectivityManager</code> (using <code>ACCESS_NETWORK_STATE</code>) and uses <code>INTERNET</code> permission solely to initialize Google Mobile Ads, fetch/display interstitial ads, and support UMP consent operations. If you are offline when tapping <em>Start Enhancement</em>, ClearKit prompts you to connect to Wi-Fi or mobile data so an ad can load.</p>
+      <p>ClearKit checks network connectivity state via Android's <code>ConnectivityManager</code> (using <code>ACCESS_NETWORK_STATE</code>) and uses <code>INTERNET</code> permission solely to run UMP consent updates, initialize Google Mobile Ads when permitted, and fetch/display Rewarded or frequency-capped Interstitial ads. If you are offline when opting to unlock HD+, FHD, or 2K via a Rewarded Ad, ClearKit offers to open Wi-Fi settings or let you enhance immediately in free offline HD.</p>
     </section>
 
     <section id="p15">

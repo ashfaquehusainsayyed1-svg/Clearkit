@@ -287,8 +287,8 @@
       <h2>14. Offline and Online Feature Limitations</h2>
       <p>To ensure transparency and accurate representation of how ClearKit operates:</p>
       <ul>
-        <li><strong>On-Device Video Processing:</strong> Video decoding, quality analysis, DnCNN denoising, Real-ESRGAN super-resolution, color/sharpening adjustments, MediaCodec encoding, before/after comparison playback, and saving to device storage are executed <strong>100% locally on your device</strong>. No video frames or audio files are transmitted to external servers.</li>
-        <li><strong>Online Requirement for Advertising Gate:</strong> In the current version of ClearKit, an <strong>active internet connection is required prior to starting a video enhancement task</strong> so that the App can verify network connectivity and load/display a full-screen interstitial advertisement via Google Mobile Ads (AdMob). If your device is offline or an advertisement has not finished loading, ClearKit will prompt you to connect to the internet or wait until the ad loads before enhancement begins. Once processing starts, video enhancement itself runs locally on your device.</li>
+        <li><strong>On-Device Video Processing &amp; Offline HD:</strong> Video decoding, quality analysis, DnCNN denoising, Real-ESRGAN super-resolution, color/sharpening adjustments, MediaCodec encoding, before/after comparison playback, Standard <strong>HD</strong> enhancement, and saving already-enhanced videos to device storage are executed <strong>100% locally on your device</strong> and work offline. No video frames or audio files are transmitted to external servers.</li>
+        <li><strong>Online Requirement for Optional Rewarded Ads:</strong> Opting in to watch a Rewarded Ad via Google Mobile Ads (AdMob) to unlock <strong>HD+</strong>, <strong>FHD</strong>, or <strong>2K</strong> enhancement requires an active internet connection and valid regional ad consent. If your device is offline or an ad is still loading, you may connect to the internet or immediately run Standard HD offline without watching an ad.</li>
       </ul>
     </section>
 
@@ -296,7 +296,7 @@
       <h2>15. Third-Party Libraries and Services</h2>
       <p>ClearKit incorporates third-party open-source software, AI models, fonts, and proprietary Google services, including:</p>
       <ul>
-        <li><strong>Google Mobile Ads SDK (AdMob) &amp; User Messaging Platform (UMP):</strong> Used to load, display, and manage consent for interstitial advertisements. Use of Google services is also governed by Google's Terms of Service and Privacy Policy.</li>
+        <li><strong>Google Mobile Ads SDK (AdMob) &amp; User Messaging Platform (UMP):</strong> Used to manage regional ad consent and load/display optional Rewarded Ads and frequency-capped Interstitial Ads. Use of Google services is also governed by Google's Terms of Service and Privacy Policy.</li>
         <li><strong>Open-Source Engines &amp; AI Models:</strong> Microsoft ONNX Runtime for Android, OpenCV for Android, AndroidX Media3 (ExoPlayer), Jetpack Compose &amp; AndroidX libraries, Kotlin libraries, Real-ESRGAN (<code>realesr-general-x4v3</code>), DnCNN (<code>dncnn_25</code>), and bundled open-source fonts.</li>
       </ul>
       <p>We are not responsible for the availability, content, accuracy, or policies of third-party websites, advertisers, or external services linked or displayed through advertisements.</p>
@@ -305,7 +305,7 @@
     <section id="s16">
       <h2>16. Advertisements and In-App Purchases</h2>
       <ul>
-        <li><strong>Advertisements:</strong> ClearKit is provided free of monetary charge and is supported by third-party advertising served via Google Mobile Ads (AdMob). Specifically, ClearKit displays a full-screen interstitial advertisement before initiating each video enhancement job. Advertisements are provided by third-party ad networks, and we do not endorse advertised third-party products or services.</li>
+        <li><strong>Advertisements:</strong> ClearKit is provided free of monetary charge and is supported by third-party advertising served via Google Mobile Ads (AdMob). Users may enhance videos in Standard HD for free without ads, or explicitly opt in to watch a short Rewarded Ad to unlock HD+, FHD, or 2K output for the selected video. Frequency-capped Interstitial Ads may also appear when exporting if available and permitted by consent settings, without blocking offline exports. Advertisements are provided by third-party ad networks, and we do not endorse advertised third-party products or services.</li>
         <li><strong>In-App Purchases (IAP):</strong> ClearKit version 1.0 does <strong>not</strong> offer any in-app purchases, virtual coins, credits, or paid unlockables. If in-app purchases are introduced in a future update, all transactions will be processed exclusively through Google Play Billing and governed by Google Play's payment terms and updated versions of these Terms.</li>
       </ul>
     </section>

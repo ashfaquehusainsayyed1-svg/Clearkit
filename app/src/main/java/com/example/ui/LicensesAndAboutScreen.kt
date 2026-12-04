@@ -139,8 +139,8 @@ private enum class LegalTopic(val label: String, val title: String, val body: St
             3. Notifications & Storage
             Optional notification permission is used solely to display enhancement progress while a video finishes processing in the background.
 
-            4. Ad-Supported Experience
-            ClearKit displays short ads before processing or saving so features remain accessible. Advertising services require an active internet connection when triggered.
+            4. Optional Rewarded Ads & Consent
+            Standard HD enhancement runs offline without ads. Optional HD+, FHD, and 2K modes can be unlocked by opting in to watch a rewarded ad, and frequency-capped interstitial ads may appear optionally when exporting. You can manage regional ad consent anytime in Settings > Privacy & Ad Preferences.
         """.trimIndent()
     ),
     COPYRIGHT(
@@ -219,9 +219,9 @@ private val privacyAssurances = listOf(
         description = "Preview your Before & After comparison first, then save to your gallery or choose a custom export folder whenever you're ready."
     ),
     PrivacyItem(
-        title = "Ad-Supported Access",
-        badge = "Internet Notice",
-        description = "An internet connection is used to load brief ads before starting enhancement or saving exports."
+        title = "Optional Ad-Supported Modes",
+        badge = "User Choice & UMP",
+        description = "Standard HD works offline with no ads. Optional rewarded ads unlock HD+, FHD, or 2K enhancement, and ad consent preferences can be managed in Settings."
     )
 )
 

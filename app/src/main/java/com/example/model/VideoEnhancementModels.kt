@@ -9,35 +9,40 @@ enum class EnhancementMode(
     val label: String,
     val title: String,
     val shortBadge: String,
-    val subtitle: String
+    val subtitle: String,
+    val requiresRewardedUnlock: Boolean
 ) {
     HD(
         id = "HD",
         label = "HD",
         title = "HD",
-        shortBadge = "Natural AI • HD",
-        subtitle = "576×1024 • 1024×576"
+        shortBadge = "Free • HD",
+        subtitle = "576×1024 • 1024×576",
+        requiresRewardedUnlock = false
     ),
     HD_PLUS(
         id = "HD_PLUS",
         label = "HD+",
         title = "HD+",
         shortBadge = "HD AI • HD+",
-        subtitle = "648×1152 • 1152×648"
+        subtitle = "648×1152 • 1152×648",
+        requiresRewardedUnlock = true
     ),
     FHD(
         id = "FHD",
         label = "FHD",
         title = "FHD",
         shortBadge = "Ultra AI • FHD",
-        subtitle = "810×1440 • 1440×810"
+        subtitle = "810×1440 • 1440×810",
+        requiresRewardedUnlock = true
     ),
     TWO_K(
         id = "TWO_K",
         label = "2K",
         title = "2K",
         shortBadge = "Max AI • 2K",
-        subtitle = "1080×1920 • 1920×1080"
+        subtitle = "1080×1920 • 1920×1080",
+        requiresRewardedUnlock = true
     )
 }
 
@@ -439,6 +444,7 @@ data class MainUiState(
     val profiles: Map<EnhancementMode, EnhancementProfile> = emptyMap(),
     val selectedVideo: VideoMetadata? = null,
     val selectedMode: EnhancementMode = EnhancementMode.HD_PLUS,
+    val unlockedModesForCurrentVideo: Set<EnhancementMode> = emptySet(),
     val computedOutputDimensions: Map<EnhancementMode, OutputDimensions> = emptyMap(),
     val isProcessing: Boolean = false,
     val isBenchmarkingHardware: Boolean = false,

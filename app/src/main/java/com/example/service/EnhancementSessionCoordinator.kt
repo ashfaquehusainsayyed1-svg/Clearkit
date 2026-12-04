@@ -190,6 +190,7 @@ class EnhancementSessionCoordinator private constructor(
                                 deviceCapabilities = caps,
                                 profiles = profiles,
                                 selectedVideo = metadata,
+                                unlockedModesForCurrentVideo = emptySet(),
                                 computedOutputDimensions = dimsMap,
                                 progress = ProcessingProgress(stage = ProcessingStage.IDLE),
                                 errorMessage = null
@@ -224,6 +225,15 @@ class EnhancementSessionCoordinator private constructor(
         if (_uiState.value.isProcessing || jobRunningLock.get()) return
         prefs.edit().putString(KEY_SELECTED_MODE, mode.id).apply()
         _uiState.update { it.copy(selectedMode = mode, errorMessage = null) }
+    }
+
+    fun markModeUnlockedByReward(mode: EnhancementMode) {
+        _uiState.update { state ->
+            state.copy(
+                unlockedModesForCurrentVideo = state.unlockedModesForCurrentVideo + mode,
+                errorMessage = null
+            )
+        }
     }
 
     /**

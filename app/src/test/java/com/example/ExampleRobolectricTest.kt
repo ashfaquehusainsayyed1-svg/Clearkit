@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.ads.AdGateDecision
 import com.example.ads.AdGatePolicy
 import com.example.ads.AdManager
+import com.example.ads.ExportAdDecision
 import com.example.engine.EnhancementProfileRepository
 import com.example.model.EnhancementMode
 import org.junit.Assert.assertEquals
@@ -115,10 +116,11 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `admob manifest metadata permissions test unit id and ad gate rules are properly configured`() {
+    fun `admob manifest metadata permissions test unit ids and compliant ad policy rules are properly configured`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         assertEquals("ca-app-pub-3940256099942544/1033173712", AdManager.TEST_INTERSTITIAL_AD_UNIT_ID)
+        assertEquals("ca-app-pub-3940256099942544/5224354917", AdManager.TEST_REWARDED_AD_UNIT_ID)
 
         // Verify INTERNET and ACCESS_NETWORK_STATE permissions are declared
         val packageInfo = context.packageManager.getPackageInfo(
@@ -132,7 +134,7 @@ class ExampleRobolectricTest {
         assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_AD_ID"))
         assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_TOPICS"))
 
-        // Verify APPLICATION_ID meta-data in AndroidManifest
+        // Verify Google Test APPLICATION_ID meta-data in AndroidManifest
         val appInfo = context.packageManager.getApplicationInfo(
             context.packageName,
             PackageManager.GET_META_DATA
@@ -142,44 +144,114 @@ class ExampleRobolectricTest {
             appInfo.metaData?.getString("com.google.android.gms.ads.APPLICATION_ID")
         )
 
-        // Verify exact user-facing Ad flow & dialog messages
+        // Verify transparent user-facing Rewarded opt-in, offline HD fallback & privacy strings
+        assertEquals("Watch Ad & Enhance", context.getString(R.string.action_watch_ad_unlock))
+        assertEquals("Use HD (Free)", context.getString(R.string.action_use_free_hd))
+        assertEquals("Privacy & Ad Preferences", context.getString(R.string.action_privacy_preferences))
+
+        // HD is free and offline-capable; HD+, FHD, 2K require explicit rewarded opt-in
+        assertFalse(EnhancementMode.HD.requiresRewardedUnlock)
+        assertTrue(EnhancementMode.HD_PLUS.requiresRewardedUnlock)
+        assertTrue(EnhancementMode.FHD.requiresRewardedUnlock)
+        assertTrue(EnhancementMode.TWO_K.requiresRewardedUnlock)
+
+        // Verify EnhancementStart policy: HD runs free/offline; unlocked session runs free; higher modes show opt-in
         assertEquals(
-            "An Ad will display while your task being processed",
-            context.getString(R.string.ad_notice_line_1)
+            AdGateDecision.PROCEED_FREE_OFFLINE_ALLOWED,
+            AdGatePolicy.evaluateEnhancementStart(requiresRewardedUnlock = false, isSessionUnlocked = false)
         )
         assertEquals(
-            "First watch the Ad, then processing will start",
-            context.getString(R.string.ad_notice_line_2)
+            AdGateDecision.PROCEED_FREE_OFFLINE_ALLOWED,
+            AdGatePolicy.evaluateEnhancementStart(requiresRewardedUnlock = true, isSessionUnlocked = true)
         )
         assertEquals(
-            "Ad is loading, please tap again",
-            context.getString(R.string.ad_loading_toast)
-        )
-        assertEquals(
-            "Internet Required",
-            context.getString(R.string.internet_required_title)
-        )
-        assertEquals(
-            "To enhance video you need to watch a small Ad first. Please turn on Internet.",
-            context.getString(R.string.internet_required_message)
+            AdGateDecision.SHOW_REWARDED_OPT_IN_DIALOG,
+            AdGatePolicy.evaluateEnhancementStart(requiresRewardedUnlock = true, isSessionUnlocked = false)
         )
 
-        // Verify gate policy blocks execution when offline or ad not loaded
+        // Verify Rewarded watch action policy checks internet, consent, and loaded ad state
         assertEquals(
             AdGateDecision.SHOW_INTERNET_DIALOG,
-            AdGatePolicy.evaluate(isInternetAvailable = false, isAdLoaded = false)
+            AdGatePolicy.evaluateRewardedWatchAction(
+                isInternetAvailable = false,
+                canRequestAds = true,
+                isRewardedAdReady = true
+            )
         )
         assertEquals(
-            AdGateDecision.SHOW_INTERNET_DIALOG,
-            AdGatePolicy.evaluate(isInternetAvailable = false, isAdLoaded = true)
+            AdGateDecision.SHOW_AD_LOADING_RETRY,
+            AdGatePolicy.evaluateRewardedWatchAction(
+                isInternetAvailable = true,
+                canRequestAds = false,
+                isRewardedAdReady = true
+            )
         )
         assertEquals(
-            AdGateDecision.SHOW_AD_LOADING_TOAST,
-            AdGatePolicy.evaluate(isInternetAvailable = true, isAdLoaded = false)
+            AdGateDecision.SHOW_AD_LOADING_RETRY,
+            AdGatePolicy.evaluateRewardedWatchAction(
+                isInternetAvailable = true,
+                canRequestAds = true,
+                isRewardedAdReady = false
+            )
         )
         assertEquals(
             AdGateDecision.SHOW_AD_THEN_EXECUTE,
-            AdGatePolicy.evaluate(isInternetAvailable = true, isAdLoaded = true)
+            AdGatePolicy.evaluateRewardedWatchAction(
+                isInternetAvailable = true,
+                canRequestAds = true,
+                isRewardedAdReady = true
+            )
         )
+
+        // Verify Export/Save never blocks offline, without consent, on NO_FILL, or within 180s cooldown
+        val now = 1_000_000L
+        assertEquals(
+            ExportAdDecision.SAVE_IMMEDIATELY,
+            AdGatePolicy.evaluateExportSave(
+                isInternetAvailable = false,
+                canRequestAds = true,
+                isInterstitialReady = true,
+                nowMs = now,
+                lastFullScreenAdShownAtMs = 0L
+            )
+        )
+        assertEquals(
+            ExportAdDecision.SAVE_IMMEDIATELY,
+            AdGatePolicy.evaluateExportSave(
+                isInternetAvailable = true,
+                canRequestAds = true,
+                isInterstitialReady = false,
+                nowMs = now,
+                lastFullScreenAdShownAtMs = 0L
+            )
+        )
+        assertEquals(
+            ExportAdDecision.SAVE_IMMEDIATELY,
+            AdGatePolicy.evaluateExportSave(
+                isInternetAvailable = true,
+                canRequestAds = true,
+                isInterstitialReady = true,
+                nowMs = now,
+                lastFullScreenAdShownAtMs = now - 60_000L // within 180s cooldown
+            )
+        )
+        assertEquals(
+            ExportAdDecision.SHOW_INTERSTITIAL_THEN_SAVE,
+            AdGatePolicy.evaluateExportSave(
+                isInternetAvailable = true,
+                canRequestAds = true,
+                isInterstitialReady = true,
+                nowMs = now,
+                lastFullScreenAdShownAtMs = now - AdGatePolicy.INTERSTITIAL_COOLDOWN_MS
+            )
+        )
+
+        // Verify 55-minute ad cache expiration & exponential retry backoff
+        assertTrue(AdGatePolicy.isCachedAdFresh(loadedAtMs = now - 10_000L, nowMs = now))
+        assertFalse(AdGatePolicy.isCachedAdFresh(loadedAtMs = now - AdGatePolicy.AD_CACHE_MAX_AGE_MS, nowMs = now))
+        assertEquals(5_000L, AdGatePolicy.computeRetryDelayMs(0))
+        assertEquals(15_000L, AdGatePolicy.computeRetryDelayMs(1))
+        assertEquals(45_000L, AdGatePolicy.computeRetryDelayMs(2))
+        assertEquals(120_000L, AdGatePolicy.computeRetryDelayMs(3))
     }
 }

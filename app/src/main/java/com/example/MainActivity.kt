@@ -12,17 +12,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.PlayCircleOutline
@@ -30,11 +27,9 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,21 +38,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.example.ads.AdGateDecision
 import com.example.ads.AdGatePolicy
 import com.example.ads.AdManager
+import com.example.ads.ExportAdDecision
 import com.example.model.EnhancementMode
 import com.example.service.EnhancementSessionCoordinator
 import com.example.ui.VideoEnhancerScreen
@@ -71,14 +63,13 @@ import com.example.ui.theme.StudioObsidian
 import com.example.ui.theme.StudioSlate
 import com.example.viewmodel.VideoEnhancerViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: VideoEnhancerViewModel by viewModels()
 
-    private var showInternetRequiredDialog by mutableStateOf(false)
-    private var showAdPrepareNotice by mutableStateOf(false)
+    private var internetRequiredForMode by mutableStateOf<EnhancementMode?>(null)
+    private var pendingRewardedOptInMode by mutableStateOf<EnhancementMode?>(null)
     private var isAdTransitionPending by mutableStateOf(false)
     private var showSplashScreen by mutableStateOf(false)
 
@@ -102,7 +93,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val coordinator = EnhancementSessionCoordinator.getInstance(applicationContext)
-        AdManager.initialize(applicationContext)
+        AdManager.gatherConsentAndInitialize(this)
 
         if (!hasShownSplashThisSession && !coordinator.uiState.value.isProcessing) {
             showSplashScreen = true
@@ -118,6 +109,9 @@ class MainActivity : ComponentActivity() {
     private fun ClearKitRootContent() {
         com.example.ui.theme.LuminaSRTheme {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val isRewardedAdReady by AdManager.isRewardedAdReadyFlow.collectAsStateWithLifecycle()
+            val isRewardedAdLoading by AdManager.isRewardedAdLoadingFlow.collectAsStateWithLifecycle()
+            val isPrivacyOptionsRequired by AdManager.isPrivacyOptionsRequiredFlow.collectAsStateWithLifecycle()
             val navigation = rememberAppNavigation()
             var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -131,12 +125,17 @@ class MainActivity : ComponentActivity() {
             VideoEnhancerScreen(
                 uiState = uiState,
                 navigation = navigation,
+                isPrivacyOptionsRequired = isPrivacyOptionsRequired,
                 onRequestExit = { showExitConfirmDialog = true },
                 onVideoSelected = viewModel::onVideoSelected,
-                onStartWithAd = ::startWithAd,
+                onSelectMode = viewModel::onSelectMode,
+                onStartEnhancement = ::onStartEnhancementRequested,
+                onSaveToGallery = { onSaveVideoRequested(isExportAs = false) },
+                onExportAs = { onSaveVideoRequested(isExportAs = true) },
                 onCancelEnhancement = viewModel::onCancelEnhancement,
                 onDismissError = viewModel::clearError,
-                onRebenchmarkHardware = viewModel::onRebenchmarkHardware
+                onRebenchmarkHardware = viewModel::onRebenchmarkHardware,
+                onOpenPrivacyPreferences = ::onPrivacyPreferencesRequested
             )
 
             ClearKitSplashScreen(visible = showSplashScreen)
@@ -145,29 +144,46 @@ class MainActivity : ComponentActivity() {
                 // Absorb accidental Back presses during the 1s cold-start splash animation.
             }
 
-            if (showInternetRequiredDialog) {
+            pendingRewardedOptInMode?.let { mode ->
                 BackHandler(enabled = true) {
-                    showInternetRequiredDialog = false
+                    pendingRewardedOptInMode = null
                 }
-                InternetRequiredDialog(
-                    onTurnOnInternet = {
-                        showInternetRequiredDialog = false
-                        AdManager.openWifiSettings(this@MainActivity)
+                RewardedUnlockDialog(
+                    mode = mode,
+                    isAdReady = isRewardedAdReady,
+                    isAdLoading = isRewardedAdLoading,
+                    onWatchAd = {
+                        pendingRewardedOptInMode = null
+                        launchRewardedAdForMode(mode)
+                    },
+                    onUseFreeHd = {
+                        pendingRewardedOptInMode = null
+                        switchToFreeHdAndStart()
                     },
                     onDismiss = {
-                        showInternetRequiredDialog = false
+                        pendingRewardedOptInMode = null
                     }
                 )
             }
 
-            if (showAdPrepareNotice || isAdTransitionPending) {
+            internetRequiredForMode?.let { mode ->
                 BackHandler(enabled = true) {
-                    // Prevent exiting mid-ad-launch transition.
+                    internetRequiredForMode = null
                 }
-            }
-
-            if (showAdPrepareNotice) {
-                AdPrepareNoticeDialog()
+                InternetRequiredDialog(
+                    mode = mode,
+                    onTurnOnInternet = {
+                        internetRequiredForMode = null
+                        AdManager.openWifiSettings(this@MainActivity)
+                    },
+                    onUseFreeHd = {
+                        internetRequiredForMode = null
+                        switchToFreeHdAndStart()
+                    },
+                    onDismiss = {
+                        internetRequiredForMode = null
+                    }
+                )
             }
 
             if (showExitConfirmDialog) {
@@ -190,7 +206,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        AdManager.loadAdIfNeeded(applicationContext)
+        AdManager.loadAdsIfNeeded(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -198,27 +214,57 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
     }
 
-    /**
-     * Single common entry point used by all 5 action buttons:
-     * HD, HD+, FHD, 2K, and Download / Enhance Video.
-     *
-     * Guarantees processing/download starts ONLY after an Interstitial Ad is watched and closed.
-     */
-    fun startWithAd(quality: String) {
-        if (isAdTransitionPending) return
+    private fun onStartEnhancementRequested() {
+        val currentState = viewModel.uiState.value
+        if (currentState.selectedVideo == null || currentState.isProcessing || isAdTransitionPending) {
+            return
+        }
+
+        val mode = currentState.selectedMode
+        val isUnlocked = mode in currentState.unlockedModesForCurrentVideo
 
         when (
-            AdGatePolicy.evaluate(
+            AdGatePolicy.evaluateEnhancementStart(
+                requiresRewardedUnlock = mode.requiresRewardedUnlock,
+                isSessionUnlocked = isUnlocked
+            )
+        ) {
+            AdGateDecision.PROCEED_FREE_OFFLINE_ALLOWED -> {
+                startEnhancementWithNotificationCheck()
+            }
+
+            AdGateDecision.SHOW_REWARDED_OPT_IN_DIALOG -> {
+                AdManager.loadRewardedAdIfNeeded(applicationContext)
+                pendingRewardedOptInMode = mode
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun launchRewardedAdForMode(mode: EnhancementMode) {
+        if (isAdTransitionPending) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            return
+        }
+
+        when (
+            AdGatePolicy.evaluateRewardedWatchAction(
                 isInternetAvailable = AdManager.isInternetAvailable(this),
-                isAdLoaded = AdManager.isAdReady()
+                canRequestAds = AdManager.canRequestAds(),
+                isRewardedAdReady = AdManager.isRewardedAdReady()
             )
         ) {
             AdGateDecision.SHOW_INTERNET_DIALOG -> {
-                showInternetRequiredDialog = true
+                internetRequiredForMode = mode
             }
 
-            AdGateDecision.SHOW_AD_LOADING_TOAST -> {
-                AdManager.loadAdIfNeeded(applicationContext)
+            AdGateDecision.SHOW_AD_LOADING_RETRY -> {
+                if (!AdManager.canRequestAds()) {
+                    AdManager.gatherConsentAndInitialize(this)
+                } else {
+                    AdManager.loadRewardedAdIfNeeded(applicationContext)
+                }
                 Toast.makeText(
                     this,
                     getString(R.string.ad_loading_toast),
@@ -228,60 +274,92 @@ class MainActivity : ComponentActivity() {
 
             AdGateDecision.SHOW_AD_THEN_EXECUTE -> {
                 isAdTransitionPending = true
-                showAdPrepareNotice = true
-                val noticeText =
-                    "${getString(R.string.ad_notice_line_1)}\n${getString(R.string.ad_notice_line_2)}"
-                Toast.makeText(this, noticeText, Toast.LENGTH_LONG).show()
-
-                lifecycleScope.launch {
-                    delay(950L)
-                    showAdPrepareNotice = false
-                    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                AdManager.showRewardedAd(
+                    activity = this,
+                    onRewardEarned = {
                         isAdTransitionPending = false
-                        return@launch
+                        viewModel.onRewardUnlockedMode(mode)
+                        startEnhancementWithNotificationCheck()
+                    },
+                    onDismissedWithoutReward = {
+                        isAdTransitionPending = false
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.ad_closed_early_toast, mode.title),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    onFailedToShow = {
+                        isAdTransitionPending = false
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.ad_loading_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
-
-                    AdManager.showInterstitialAd(
-                        activity = this@MainActivity,
-                        onAdClosed = {
-                            isAdTransitionPending = false
-                            executeQualityTask(quality)
-                        },
-                        onAdFailedToShow = {
-                            isAdTransitionPending = false
-                            Toast.makeText(
-                                this@MainActivity,
-                                getString(R.string.ad_loading_toast),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    )
-                }
+                )
             }
+
+            else -> Unit
         }
     }
 
-    private fun executeQualityTask(quality: String) {
-        when (quality.uppercase()) {
-            "HD", "1X", "CLARITY 1X", "CLARITY_1X" -> selectQualityAndOptionallyStart(EnhancementMode.HD)
-            "HD+", "HD_PLUS", "2X", "CLARITY 2X", "CLARITY_2X" -> selectQualityAndOptionallyStart(EnhancementMode.HD_PLUS)
-            "FHD", "QHD_2K", "3X", "CLARITY 3X", "CLARITY_3X" -> selectQualityAndOptionallyStart(EnhancementMode.FHD)
-            "2K", "TWO_K", "UHD_4K", "4X", "CLARITY 4X", "CLARITY_4X" -> selectQualityAndOptionallyStart(EnhancementMode.TWO_K)
-            "ENHANCE" -> startEnhancementWithNotificationCheck()
-            "DOWNLOAD" -> saveEnhancedVideo()
-            "EXPORT" -> exportEnhancedVideoAs()
+    private fun switchToFreeHdAndStart() {
+        viewModel.onSelectMode(EnhancementMode.HD)
+        startEnhancementWithNotificationCheck()
+    }
+
+    private fun onSaveVideoRequested(isExportAs: Boolean) {
+        val result = viewModel.uiState.value.enhancementResult ?: return
+        if (isAdTransitionPending) return
+
+        val decision = AdGatePolicy.evaluateExportSave(
+            isInternetAvailable = AdManager.isInternetAvailable(this),
+            canRequestAds = AdManager.canRequestAds(),
+            isInterstitialReady = AdManager.isInterstitialAdReady(),
+            nowMs = System.currentTimeMillis(),
+            lastFullScreenAdShownAtMs = AdManager.getLastFullScreenAdShownAtMs()
+        )
+
+        if (decision == ExportAdDecision.SHOW_INTERSTITIAL_THEN_SAVE &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) {
+            isAdTransitionPending = true
+            AdManager.showInterstitialAd(
+                activity = this,
+                onAdClosed = {
+                    isAdTransitionPending = false
+                    performSaveVideo(isExportAs, result.mode.label)
+                },
+                onAdFailedToShow = {
+                    isAdTransitionPending = false
+                    performSaveVideo(isExportAs, result.mode.label)
+                }
+            )
+        } else {
+            performSaveVideo(isExportAs, result.mode.label)
         }
     }
 
-    private fun selectQualityAndOptionallyStart(mode: EnhancementMode) {
-        viewModel.onSelectMode(mode)
-        val currentState = viewModel.uiState.value
-        if (currentState.selectedVideo != null && !currentState.isProcessing) {
-            startEnhancementWithNotificationCheck()
-        } else if (currentState.selectedVideo == null) {
+    private fun performSaveVideo(isExportAs: Boolean, modeLabel: String) {
+        if (isExportAs) {
+            val suggested = "ClearKit_${modeLabel}_${System.currentTimeMillis()}.mp4"
+            createDocumentLauncher.launch(suggested)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            viewModel.onSaveToGallery()
+        } else {
+            val suggested = "ClearKit_${modeLabel}_${System.currentTimeMillis()}.mp4"
+            createDocumentLauncher.launch(suggested)
+        }
+    }
+
+    private fun onPrivacyPreferencesRequested() {
+        if (AdManager.isPrivacyOptionsRequired()) {
+            AdManager.showPrivacyOptionsForm(this) { _ -> }
+        } else {
             Toast.makeText(
                 this,
-                "${mode.title} selected. Choose a video to start processing.",
+                getString(R.string.privacy_preferences_not_required),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -300,32 +378,114 @@ class MainActivity : ComponentActivity() {
             viewModel.onStartEnhancement()
         }
     }
-
-    private fun saveEnhancedVideo() {
-        val result = viewModel.uiState.value.enhancementResult ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            viewModel.onSaveToGallery()
-        } else {
-            val suggested = "ClearKit_${result.mode.label}_${System.currentTimeMillis()}.mp4"
-            createDocumentLauncher.launch(suggested)
-        }
-    }
-
-    private fun exportEnhancedVideoAs() {
-        val result = viewModel.uiState.value.enhancementResult ?: return
-        val suggested = "ClearKit_${result.mode.label}_${System.currentTimeMillis()}.mp4"
-        createDocumentLauncher.launch(suggested)
-    }
 }
 
 @Composable
-private fun InternetRequiredDialog(
-    onTurnOnInternet: () -> Unit,
+private fun RewardedUnlockDialog(
+    mode: EnhancementMode,
+    isAdReady: Boolean,
+    isAdLoading: Boolean,
+    onWatchAd: () -> Unit,
+    onUseFreeHd: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StudioSlate,
+        modifier = Modifier.testTag("rewarded_unlock_dialog"),
+        icon = {
+            Icon(
+                imageVector = Icons.Default.PlayCircleOutline,
+                contentDescription = stringResource(R.string.rewarded_unlock_title, mode.title),
+                tint = CyanMaster,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.rewarded_unlock_title, mode.title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.rewarded_unlock_message, mode.title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MutedSteel
+                )
+                if (!isAdReady && isAdLoading) {
+                    Text(
+                        text = stringResource(R.string.ad_loading_toast),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyanMaster
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onWatchAd,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanMaster,
+                        contentColor = StudioObsidian
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_rewarded_ad_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_watch_ad_unlock),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onUseFreeHd,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("use_free_hd_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_use_free_hd),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("cancel_rewarded_dialog_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel_dialog),
+                            color = MutedSteel
+                        )
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun InternetRequiredDialog(
+    mode: EnhancementMode,
+    onTurnOnInternet: () -> Unit,
+    onUseFreeHd: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioSlate,
+        modifier = Modifier.testTag("internet_required_dialog"),
         icon = {
             Icon(
                 imageVector = Icons.Default.WifiOff,
@@ -336,109 +496,67 @@ private fun InternetRequiredDialog(
         },
         title = {
             Text(
-                text = stringResource(R.string.internet_required_title),
+                text = stringResource(R.string.internet_required_title, mode.title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
             Text(
-                text = stringResource(R.string.internet_required_message),
+                text = stringResource(R.string.internet_required_message, mode.title),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MutedSteel
             )
         },
         confirmButton = {
-            Button(
-                onClick = onTurnOnInternet,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CyanMaster,
-                    contentColor = StudioObsidian
-                ),
-                modifier = Modifier.testTag("turn_on_internet_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.action_turn_on_internet),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("dismiss_internet_dialog_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.action_cancel_dialog),
-                    color = MutedSteel
-                )
-            }
-        }
-    )
-}
-
-@Composable
-private fun AdPrepareNoticeDialog() {
-    Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = StudioSlate),
-            border = BorderStroke(1.dp, StudioBorder),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("ad_prepare_notice_dialog")
-        ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
+                Button(
+                    onClick = onTurnOnInternet,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanMaster,
+                        contentColor = StudioObsidian
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("turn_on_internet_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayCircleOutline,
-                        contentDescription = "Preparing Ad",
-                        tint = CyanMaster,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = stringResource(R.string.ad_notice_line_1),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        text = stringResource(R.string.action_turn_on_internet),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onUseFreeHd,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offline_use_free_hd_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_use_free_hd),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = stringResource(R.string.ad_notice_line_2),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MutedSteel
-                )
-                Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    CircularProgressIndicator(
-                        color = CyanMaster,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Opening Ad...",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CyanMaster
-                    )
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("dismiss_internet_dialog_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel_dialog),
+                            color = MutedSteel
+                        )
+                    }
                 }
             }
         }
-    }
+    )
 }
 
 @Composable
