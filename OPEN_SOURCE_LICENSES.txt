@@ -1,0 +1,444 @@
+OPEN SOURCE AND THIRD-PARTY LICENSES NOTICE FOR CLEARKIT
+
+Effective Date: 04 October 2026
+Last Updated Date: 04 October 2026
+Application Name: ClearKit (Android Package ID: com.aistudio.luminasr.k7m4x)
+Developer Contact Email: ashfaquehusainsayyed1@gmail.com
+
+================================================================================
+1. PROPRIETARY SOFTWARE NOTICE AND SCOPE
+================================================================================
+
+ClearKit is a commercial, proprietary, closed-source Android application owned by its Developer. All proprietary ClearKit application code, user interface layouts, branding, trademarks, adaptive orchestration logic, and custom graphics remain closed-source and subject to ClearKit's Terms and Conditions.
+
+ClearKit incorporates third-party open-source software libraries, proprietary third-party SDKs, pre-trained artificial intelligence model weights, and open-license typefaces as identified below. Each third-party component remains governed strictly by its respective license terms. Nothing in ClearKit's proprietary Terms and Conditions restricts any rights granted to you under an applicable third-party open-source license with respect to that specific third-party component.
+
+This notice covers the runtime components resolved in ClearKit's release Android build ("releaseRuntimeClasspath"), bundled AI model assets, bundled font resources, and visual media assets as of the Last Updated Date above.
+
+================================================================================
+2. CLOSED-SOURCE COMMERCIAL COMPATIBILITY SUMMARY
+================================================================================
+
+Based on the audited runtime dependency tree and bundled assets of ClearKit version 1.0:
+
+a) Permissive Open-Source Libraries (Compatible with Closed-Source Distribution):
+All audited Java, Kotlin, AndroidX, Media3, ONNX Runtime, OpenCV (4.12.0), Guava, and annotation libraries resolved in the release runtime configuration are licensed under permissive licenses (Apache License 2.0, MIT License, or BSD 3-Clause License). No GNU GPL or AGPL copyleft dependencies are linked in the release runtime classpath. Source code disclosure of ClearKit's proprietary codebase is NOT required by these permissive libraries provided copyright notices, license notices, and non-endorsement conditions are preserved.
+
+b) Bundled Typefaces (SIL Open Font License 1.1):
+All three bundled fonts (Inter, JetBrains Mono, Space Grotesk) are licensed under the SIL Open Font License 1.1 (OFL-1.1), which permits commercial bundling and embedding within closed-source software, provided the fonts are not sold by themselves as standalone font packages and Reserved Font Names are respected for modified font versions.
+
+c) Proprietary Third-Party SDKs (Google Mobile Ads, UMP, Play Services):
+Google Mobile Ads (AdMob), Google User Messaging Platform (UMP), and related Google Play Services artifacts are proprietary Google SDKs governed by the Android Software Development Kit License Agreement and Google APIs Terms of Service, which permit binary integration in Android applications subject to Google Play and AdMob policy compliance.
+
+d) AI Model Licensing Status and Verification Notice:
+- Real-ESRGAN ("realesr_general_x4v3.onnx"): Upstream model by Xintao Wang (xinntao/Real-ESRGAN) is licensed under the BSD 3-Clause License, which permits commercial and closed-source distribution subject to copyright/license retention and non-endorsement terms.
+- DnCNN ("dncnn.onnx"): LICENSE VERIFICATION REQUIRED. See Section 5.2 below for exact findings regarding the lack of an explicit license file in the original upstream repository versus downstream conversion metadata.
+
+================================================================================
+3. DIRECT AND TRANSITIVE THIRD-PARTY LIBRARIES (ANDROID RUNTIME)
+================================================================================
+
+The following entries enumerate every direct and transitive third-party library resolved in ClearKit's release runtime configuration ("releaseRuntimeClasspath"), grouped by upstream vendor/project for clarity while listing exact artifact coordinates and resolved versions.
+
+--------------------------------------------------------------------------------
+3.1 Microsoft ONNX Runtime (AI Inference Engine)
+--------------------------------------------------------------------------------
+- Component Name: ONNX Runtime for Android
+- Exact Dependency Coordinate & Version: com.microsoft.onnxruntime:onnxruntime-android:1.20.0
+- Dependency Category: Direct dependency
+- Role in ClearKit: Executes local on-device neural inference for bundled ONNX super-resolution and denoising models across CPU (XNNPACK) and Android NNAPI backends.
+- Author / Copyright Holder: Microsoft Corporation and ONNX Runtime Contributors (Copyright (c) Microsoft Corporation)
+- License Name & SPDX ID: MIT License (SPDX: MIT)
+- Official Source & License URL: https://github.com/microsoft/onnxruntime/blob/main/LICENSE
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted (with copyright and permission notice preserved)
+- Attribution / Notice Requirements: Retain Microsoft copyright notice and MIT permission/disclaimer notice in distributions.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Fully compatible with closed-source commercial Android apps.
+
+--------------------------------------------------------------------------------
+3.2 OpenCV Android SDK (Computer Vision & Image Processing)
+--------------------------------------------------------------------------------
+- Component Name: OpenCV (Open Source Computer Vision Library)
+- Exact Dependency Coordinate & Version: org.opencv:opencv:4.12.0
+- Dependency Category: Direct dependency
+- Role in ClearKit: Performs local video frame color space conversions, resize/tiling operations, edge-preserving filters, sharpness/clarity adjustments, and frame analysis on decoded video frames.
+- Author / Copyright Holder: OpenCV Team / Open Source Vision Foundation and Contributors
+- License Name & SPDX ID: Apache License 2.0 (SPDX: Apache-2.0) (applicable to OpenCV 4.5.0+ Maven releases, including 4.12.0; legacy portions carry permissive BSD-3/MIT notices)
+- Official Source & License URL: https://github.com/opencv/opencv/blob/4.x/LICENSE
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Include Apache-2.0 license notice, copyright notices, and NOTICE file attributions where applicable.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Compatible with closed-source distribution.
+
+--------------------------------------------------------------------------------
+3.3 AndroidX Media3 / ExoPlayer (Video Playback & Media Inspection)
+--------------------------------------------------------------------------------
+- Component Name: AndroidX Media3 (ExoPlayer, UI, Common, Container, Database, DataSource, Decoder, Extractor)
+- Exact Dependency Coordinates & Resolved Versions:
+  * androidx.media3:media3-exoplayer:1.6.1 (Direct)
+  * androidx.media3:media3-ui:1.6.1 (Direct)
+  * androidx.media3:media3-common:1.6.1 (Direct)
+  * androidx.media3:media3-container:1.6.1 (Transitive)
+  * androidx.media3:media3-database:1.6.1 (Transitive)
+  * androidx.media3:media3-datasource:1.6.1 (Transitive)
+  * androidx.media3:media3-decoder:1.6.1 (Transitive)
+  * androidx.media3:media3-extractor:1.6.1 (Transitive)
+- Dependency Category: Direct and Transitive
+- Role in ClearKit: Renders synchronized Before & After video comparison playback and source video preview playback inside the app UI.
+- Author / Copyright Holder: The Android Open Source Project (Google LLC)
+- License Name & SPDX ID: Apache License 2.0 (SPDX: Apache-2.0)
+- Official Source & License URL: https://github.com/androidx/media/blob/release/LICENSE
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Provide Apache-2.0 license notice and preserve copyright attributions.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Fully compatible with closed-source apps.
+
+--------------------------------------------------------------------------------
+3.4 Jetpack Compose, Material 3, and AndroidX Core Libraries
+--------------------------------------------------------------------------------
+- Component Name: AndroidX Jetpack Libraries (Compose, Material 3, Activity, Core, Lifecycle, WorkManager, Browser, WebKit, DataStore, Room, SQLite, Privacy Sandbox Ads)
+- Exact Dependency Coordinates & Resolved Versions:
+  Direct Dependencies:
+  * androidx.activity:activity-compose:1.10.1
+  * androidx.compose:compose-bom:2024.09.00
+  * androidx.compose.material:material-icons-core:1.7.0
+  * androidx.compose.material:material-icons-extended:1.7.0
+  * androidx.compose.material3:material3:1.3.0
+  * androidx.compose.ui:ui:1.7.0
+  * androidx.compose.ui:ui-graphics:1.7.0
+  * androidx.compose.ui:ui-tooling-preview:1.7.0
+  * androidx.core:core-ktx:1.18.0
+  * androidx.lifecycle:lifecycle-runtime-compose:2.8.7
+  * androidx.lifecycle:lifecycle-runtime-ktx:2.8.7
+  * androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7
+
+  Transitive AndroidX Dependencies (resolved in releaseRuntimeClasspath):
+  * androidx.activity:activity:1.10.1, activity-ktx:1.10.1
+  * androidx.annotation:annotation:1.8.1, annotation-jvm:1.8.1, annotation-experimental:1.4.1
+  * androidx.appcompat:appcompat-resources:1.4.1
+  * androidx.arch.core:core-common:2.2.0, core-runtime:2.2.0
+  * androidx.autofill:autofill:1.0.0
+  * androidx.browser:browser:1.8.0 (transitive via Google Mobile Ads)
+  * androidx.collection:collection:1.4.2, collection-jvm:1.4.2, collection-ktx:1.4.2
+  * androidx.compose.animation:animation:1.7.0, animation-android:1.7.0, animation-core:1.7.0, animation-core-android:1.7.0
+  * androidx.compose.foundation:foundation:1.7.0, foundation-android:1.7.0, foundation-layout:1.7.0, foundation-layout-android:1.7.0
+  * androidx.compose.material:material-icons-core-android:1.7.0, material-icons-extended-android:1.7.0, material-ripple:1.7.0, material-ripple-android:1.7.0
+  * androidx.compose.material3:material3-android:1.3.0
+  * androidx.compose.runtime:runtime:1.7.1, runtime-android:1.7.1, runtime-saveable:1.7.1, runtime-saveable-android:1.7.1
+  * androidx.compose.ui:ui-android:1.7.0, ui-geometry:1.7.0, ui-geometry-android:1.7.0, ui-graphics-android:1.7.0, ui-text:1.7.0, ui-text-android:1.7.0, ui-tooling-preview-android:1.7.0, ui-unit:1.7.0, ui-unit-android:1.7.0, ui-util:1.7.0, ui-util-android:1.7.0
+  * androidx.concurrent:concurrent-futures:1.1.0
+  * androidx.core:core:1.18.0, core-viewtree:1.0.0
+  * androidx.customview:customview:1.0.0, customview-poolingcontainer:1.0.0
+  * androidx.datastore:datastore:1.0.0, datastore-core:1.0.0 (transitive)
+  * androidx.emoji2:emoji2:1.3.0
+  * androidx.exifinterface:exifinterface:1.3.6
+  * androidx.fragment:fragment:1.1.0
+  * androidx.graphics:graphics-path:1.0.1
+  * androidx.interpolator:interpolator:1.0.0
+  * androidx.lifecycle:lifecycle-common:2.8.7, lifecycle-common-java8:2.8.7, lifecycle-common-jvm:2.8.7, lifecycle-livedata:2.8.7, lifecycle-livedata-core:2.8.7, lifecycle-livedata-core-ktx:2.8.7, lifecycle-process:2.8.7, lifecycle-runtime:2.8.7, lifecycle-runtime-android:2.8.7, lifecycle-runtime-compose-android:2.8.7, lifecycle-runtime-ktx-android:2.8.7, lifecycle-service:2.8.7, lifecycle-viewmodel:2.8.7, lifecycle-viewmodel-android:2.8.7, lifecycle-viewmodel-compose-android:2.8.7, lifecycle-viewmodel-ktx:2.8.7, lifecycle-viewmodel-savedstate:2.8.7
+  * androidx.loader:loader:1.0.0
+  * androidx.privacysandbox.ads:ads-adservices:1.0.0-beta05, ads-adservices-java:1.0.0-beta05 (transitive via Google Mobile Ads; Privacy Sandbox permissions removed in AndroidManifest.xml)
+  * androidx.profileinstaller:profileinstaller:1.4.0
+  * androidx.recyclerview:recyclerview:1.3.0
+  * androidx.room:room-common:2.2.5, room-runtime:2.2.5 (transitive via WorkManager / Ads SDK)
+  * androidx.savedstate:savedstate:1.2.1, savedstate-ktx:1.2.1
+  * androidx.sqlite:sqlite:2.1.0, sqlite-framework:2.1.0 (transitive via WorkManager / Ads SDK)
+  * androidx.startup:startup-runtime:1.1.1
+  * androidx.tracing:tracing:1.2.0
+  * androidx.vectordrawable:vectordrawable:1.1.0, vectordrawable-animated:1.1.0
+  * androidx.versionedparcelable:versionedparcelable:1.1.1
+  * androidx.viewpager:viewpager:1.0.0
+  * androidx.webkit:webkit:1.12.1 (transitive via Google Mobile Ads)
+  * androidx.work:work-runtime:2.7.0 (transitive via Google Mobile Ads)
+- Role in ClearKit: User interface rendering, state management, foreground service/notification compatibility, custom tabs/webview support for third-party ad rendering, and background task scheduling inside SDK dependencies.
+- Author / Copyright Holder: The Android Open Source Project (Google LLC)
+- License Name & SPDX ID: Apache License 2.0 (SPDX: Apache-2.0)
+- Official Source & License URL: https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Retain Apache-2.0 license notice and copyright notices.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Fully compatible with closed-source apps.
+
+--------------------------------------------------------------------------------
+3.5 Kotlin Standard Library, Coroutines, Serialization, and JetBrains Annotations
+--------------------------------------------------------------------------------
+- Component Name: Kotlin Standard Library, KotlinX Coroutines, KotlinX Serialization, JetBrains Annotations
+- Exact Dependency Coordinates & Resolved Versions:
+  * org.jetbrains.kotlin:kotlin-stdlib:2.2.10 (Direct / Kotlin plugin)
+  * org.jetbrains.kotlin:kotlin-stdlib-common:2.2.10 (Transitive)
+  * org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20 (Transitive)
+  * org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20 (Transitive)
+  * org.jetbrains.kotlin:kotlin-bom:1.8.0 (Transitive BOM)
+  * org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2 (Direct)
+  * org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2 (Direct)
+  * org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2 (Transitive)
+  * org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2 (Transitive BOM)
+  * org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0 (Direct)
+  * org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.0 (Transitive)
+  * org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.0 (Transitive)
+  * org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.0 (Transitive)
+  * org.jetbrains.kotlinx:kotlinx-serialization-bom:1.8.0 (Transitive BOM)
+  * org.jetbrains:annotations:23.0.0 (Transitive)
+- Role in ClearKit: Core Kotlin language runtime, asynchronous pipeline concurrency, and JSON parsing for local enhancement profiles and hardware benchmark caching.
+- Author / Copyright Holder: JetBrains s.r.o. and Kotlin/KotlinX Contributors
+- License Name & SPDX ID: Apache License 2.0 (SPDX: Apache-2.0)
+- Official Source & License URL: https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Retain Apache-2.0 license notice and JetBrains copyright attribution.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Fully compatible with closed-source apps.
+
+--------------------------------------------------------------------------------
+3.6 Google Guava, FailureAccess, Error Prone Annotations, J2ObjC Annotations, JSpecify
+--------------------------------------------------------------------------------
+- Component Name: Guava Android & Java Annotation Helpers
+- Exact Dependency Coordinates & Resolved Versions:
+  * com.google.guava:guava:33.3.1-android (Transitive)
+  * com.google.guava:failureaccess:1.0.2 (Transitive)
+  * com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava (Transitive)
+  * com.google.errorprone:error_prone_annotations:2.28.0 (Transitive)
+  * com.google.j2objc:j2objc-annotations:3.0.0 (Transitive)
+  * org.jspecify:jspecify:1.0.0 (Transitive)
+- Role in ClearKit: Transitive utility classes, ListenableFuture primitives, and nullness/static-analysis annotations pulled by AndroidX and Google Play Services libraries.
+- Author / Copyright Holder: Google LLC / The Guava Authors / JSpecify Authors
+- License Name & SPDX ID: Apache License 2.0 (SPDX: Apache-2.0)
+- Official Source & License URL: https://github.com/google/guava/blob/master/COPYING
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Retain Apache-2.0 license notice and copyright attributions.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Fully compatible with closed-source apps.
+
+--------------------------------------------------------------------------------
+3.7 FindBugs JSR-305 Annotations
+--------------------------------------------------------------------------------
+- Component Name: JSR-305 Software Defect Detection Annotations
+- Exact Dependency Coordinate & Version: com.google.code.findbugs:jsr305:3.0.2
+- Dependency Category: Transitive dependency (via Guava / Google SDKs)
+- Role in ClearKit: Compile/runtime annotation metadata (@Nonnull, @Nullable).
+- Author / Copyright Holder: FindBugs / JSR-305 Project Contributors (University of Maryland / Bill Pugh)
+- License Name & SPDX ID: Apache License 2.0 (SPDX: Apache-2.0) as declared in Maven POM for 3.0.2 (historically also associated with BSD 3-Clause License; both permissive)
+- Official Source & License URL: https://code.google.com/archive/p/jsr-305/ (Apache 2.0: https://www.apache.org/licenses/LICENSE-2.0)
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Retain copyright and license notices.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Compatible with closed-source apps.
+
+--------------------------------------------------------------------------------
+3.8 Checker Framework Qualifiers
+--------------------------------------------------------------------------------
+- Component Name: Checker Framework Type Qualifier Annotations
+- Exact Dependency Coordinate & Version: org.checkerframework:checker-qual:3.43.0
+- Dependency Category: Transitive dependency (via Guava)
+- Role in ClearKit: Type-checking qualifier annotations.
+- Author / Copyright Holder: Checker Framework Contributors (University of Washington / Michael Ernst)
+- License Name & SPDX ID: MIT License (SPDX: MIT)
+- Official Source & License URL: https://github.com/typetools/checker-framework/blob/master/LICENSE.txt
+- Commercial Use: Permitted
+- Modification Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Retain MIT copyright and permission notice.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Fully compatible with closed-source apps.
+
+================================================================================
+4. THIRD-PARTY PROPRIETARY SDKS (GOOGLE MOBILE ADS, UMP, PLAY SERVICES)
+================================================================================
+
+The following proprietary SDKs are included for advertising monetization and regional user consent management:
+
+- Component Name: Google Mobile Ads SDK (AdMob), Google User Messaging Platform (UMP), and Supporting Google Play Services Modules
+- Exact Dependency Coordinates & Resolved Versions:
+  * com.google.android.gms:play-services-ads:25.5.0 (Direct)
+  * com.google.android.gms:play-services-ads-api:25.5.0 (Transitive)
+  * com.google.android.gms:play-services-ads-identifier:18.0.0 (Transitive)
+  * com.google.android.gms:play-services-appset:16.0.1 (Transitive)
+  * com.google.android.gms:play-services-base:18.0.0 (Transitive)
+  * com.google.android.gms:play-services-basement:18.9.0 (Transitive)
+  * com.google.android.gms:play-services-measurement-base:20.1.2 (Transitive)
+  * com.google.android.gms:play-services-measurement-sdk-api:20.1.2 (Transitive)
+  * com.google.android.gms:play-services-tasks:18.2.0 (Transitive)
+  * com.google.android.play:hsdp:2.0.1 (Transitive)
+  * com.google.android.ump:user-messaging-platform:4.0.0 (Transitive)
+- Role in ClearKit: Manages regional privacy consent dialogs (UMP), initializes AdMob upon valid consent, loads and displays optional Rewarded Ads for HD+/FHD/2K unlocks, and displays optional frequency-capped Interstitial Ads upon export.
+- Author / Copyright Holder: Google LLC (Copyright (c) Google LLC)
+- License Name & Identifier: Proprietary — Android Software Development Kit License Agreement & Google APIs Terms of Service
+- Official Source & License URL:
+  * https://developer.android.com/studio/terms
+  * https://developers.google.com/terms/
+  * https://developers.google.com/admob/terms
+- Commercial Use: Permitted for binary distribution in compliant Google Play / Android applications under Google's terms.
+- Modification Allowed: No (binary SDK redistribution only; decompilation/modification prohibited by SDK terms)
+- Redistribution Allowed: Only as integrated compiled binaries within the app in accordance with Android SDK License & Google APIs Terms of Service.
+- Attribution / Notice Requirements: Subject to Google Mobile Ads, EU User Consent, and Google Play Developer Program policies and privacy disclosures.
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Compatible with closed-source commercial Android apps.
+
+================================================================================
+5. ARTIFICIAL INTELLIGENCE MODELS AND WEIGHTS (INDIVIDUAL AUDIT)
+================================================================================
+
+ClearKit bundles two pre-trained neural network files locally inside app/src/main/assets/ai_models/ for offline on-device video frame enhancement. Each model is audited independently below.
+
+--------------------------------------------------------------------------------
+5.1 Real-ESRGAN Compact Super-Resolution Model (realesr_general_x4v3.onnx)
+--------------------------------------------------------------------------------
+- Asset Path in ClearKit: app/src/main/assets/ai_models/realesrgan/realesr_general_x4v3.onnx
+- Model Role in ClearKit: Performs tile-based 4x spatial super-resolution and detail reconstruction on decoded video frames.
+- Upstream Project / Source Repository: xinntao/Real-ESRGAN (https://github.com/xinntao/Real-ESRGAN)
+- Author / Copyright Holder: Xintao Wang (Copyright (c) 2021, Xintao Wang)
+- License Name & SPDX ID: BSD 3-Clause License (SPDX: BSD-3-Clause)
+- Official License URL: https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE
+- Commercial Use: Permitted
+- Modification / Format Conversion (ONNX) Allowed: Permitted
+- Redistribution Allowed: Permitted
+- Attribution / Notice Requirements: Must retain the original copyright notice ("Copyright (c) 2021, Xintao Wang"), list of conditions, disclaimer, and Clause 3 non-endorsement restriction (cannot use Xintao Wang's or contributors' names to endorse or promote products derived from this software without specific prior written permission).
+- Source Code Disclosure Required: No
+- Closed-Source Compatibility Notes: Compatible with closed-source commercial applications.
+
+--------------------------------------------------------------------------------
+5.2 DnCNN Image Denoising Model (dncnn.onnx and metadata.json)
+--------------------------------------------------------------------------------
+- Asset Path in ClearKit: app/src/main/assets/ai_models/denoise/dncnn.onnx and metadata.json
+- Model Role in ClearKit: Performs neural luminance denoising on video frames.
+- Upstream Origin & Packaging Metadata Found in Codebase:
+  * metadata.json records model_id: "dncnn", model_name: "DnCNN", runtime: "onnx", tool_versions: qairt 2.50.0.260828221209 / onnx_runtime 1.27.1.
+  * Original Academic/Reference Repository: cszn/DnCNN (Kai Zhang et al., "Beyond a Gaussian Denoiser: Residual Learning of Deep CNN for Image Denoising", https://github.com/cszn/DnCNN).
+  * Related Packaging / Consolidated Repositories: cszn/KAIR (https://github.com/cszn/KAIR, which carries an MIT License) and Qualcomm AI Hub Models (https://github.com/qualcomm/ai-hub-models, whose model-recipe wrapper code uses BSD 3-Clause while referencing upstream author repositories for underlying model weights).
+- Verification Status: LICENSE VERIFICATION REQUIRED
+- Detailed Findings:
+  * The original cszn/DnCNN GitHub repository root does not contain an explicit open-source LICENSE file, meaning default copyright rules apply unless explicit permission or a verified license grant from the original copyright holders is established.
+  * While related implementations in cszn/KAIR carry MIT and Qualcomm AI Hub wrapper scripts carry BSD 3-Clause, the exact provenance, training-weight redistribution grant, and Qualcomm AI Engine Direct (QAIRT) pre-exported model artifact license governing this specific dncnn.onnx binary cannot be definitively confirmed from the bundled metadata alone.
+- Commercial / Redistribution / Modification Status: LICENSE VERIFICATION REQUIRED — Developer/legal review must confirm whether this exact dncnn.onnx artifact derives from an explicitly MIT-licensed KAIR release or requires separate authorization under Qualcomm QAIRT / upstream author terms prior to broad commercial distribution.
+
+================================================================================
+6. BUNDLED TYPEFACES (FONTS) AND GRAPHIC ASSETS
+================================================================================
+
+--------------------------------------------------------------------------------
+6.1 Bundled Fonts (res/font/)
+--------------------------------------------------------------------------------
+1) Inter
+- Asset File: app/src/main/res/font/inter.ttf
+- Role in ClearKit: Primary body and UI label typography
+- Author / Copyright Holder: Rasmus Andersson and The Inter Project Authors
+- Reserved Font Name: "Inter"
+- License Name & SPDX ID: SIL Open Font License, Version 1.1 (SPDX: OFL-1.1)
+- Official Source & License URL: https://github.com/rsms/inter/blob/master/LICENSE.txt
+- Commercial Use / Bundling: Permitted inside closed-source software; cannot be sold standalone or redistributed under the Reserved Font Name if modified.
+- Source Code Disclosure Required: No
+
+2) JetBrains Mono
+- Asset File: app/src/main/res/font/jetbrains_mono.ttf
+- Role in ClearKit: Monospace labels, counters, and timecode typography
+- Author / Copyright Holder: JetBrains s.r.o. and The JetBrains Mono Project Authors
+- Reserved Font Name: "JetBrains Mono"
+- License Name & SPDX ID: SIL Open Font License, Version 1.1 (SPDX: OFL-1.1)
+- Official Source & License URL: https://github.com/JetBrains/JetBrainsMono/blob/master/LICENSE
+- Commercial Use / Bundling: Permitted inside closed-source software; cannot be sold standalone or redistributed under the Reserved Font Name if modified.
+- Source Code Disclosure Required: No
+
+3) Space Grotesk
+- Asset File: app/src/main/res/font/space_grotesk.ttf
+- Role in ClearKit: Display, studio header, and button typography
+- Author / Copyright Holder: Florian Karsten (derived from Space Mono by Colophon Foundry)
+- Reserved Font Name: "Space Grotesk"
+- License Name & SPDX ID: SIL Open Font License, Version 1.1 (SPDX: OFL-1.1)
+- Official Source & License URL: https://github.com/floriankarsten/space-grotesk/blob/master/OFL.txt
+- Commercial Use / Bundling: Permitted inside closed-source software; cannot be sold standalone or redistributed under the Reserved Font Name if modified.
+- Source Code Disclosure Required: No
+
+--------------------------------------------------------------------------------
+6.2 Visual, UI, and Configuration Assets
+--------------------------------------------------------------------------------
+- Proprietary ClearKit Visual & Configuration Assets (Developer Copyright / All Rights Reserved):
+  * app/src/main/res/drawable-nodpi/video_enhancer_logo.webp (ClearKit brand logo)
+  * app/src/main/res/drawable-nodpi/img_video_comparison.webp (Studio empty-state comparison visual)
+  * app/src/main/res/drawable/ic_quality_clapper.xml, ic_launcher_background.xml, ic_launcher_foreground.xml, splash_background.xml
+  * app/src/main/res/mipmap-*/ic_launcher* (Custom adaptive launcher icon assets)
+  * app/src/main/assets/configuration/device_profiles.json and app/src/main/assets/processing/enhancement_profiles.json
+- Material Design Icons: Provided via androidx.compose.material:material-icons-core and material-icons-extended under Apache License 2.0.
+
+================================================================================
+7. SUMMARY OF REFERENCED OPEN-SOURCE LICENSE TERMS
+================================================================================
+
+Below are the key operative obligations and official canonical license text URLs for every open-source license referenced in this document.
+
+--------------------------------------------------------------------------------
+7.1 Apache License, Version 2.0 (SPDX: Apache-2.0)
+--------------------------------------------------------------------------------
+Applies to: OpenCV 4.12.0, AndroidX / Jetpack / Compose / Media3 libraries, Kotlin Standard Library, KotlinX Coroutines, KotlinX Serialization, Guava, Error Prone, J2ObjC, JSpecify, JSR-305 (3.0.2 POM).
+Canonical Official Text: https://www.apache.org/licenses/LICENSE-2.0.txt
+Key Terms Summary:
+- Grant of Copyright & Patent License: Grants a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license and patent license to reproduce, prepare derivative works, publicly display, publicly perform, sublicense, and distribute the Work and Derivative Works in Source or Object form.
+- Conditions for Redistribution:
+  1. Recipients must receive a copy of the Apache-2.0 License.
+  2. Modified files must carry prominent notices stating that you changed the files.
+  3. All copyright, patent, trademark, and attribution notices from the Source form must be retained in any distributed Source or Object/binary form (excluding notices not pertaining to any part of the Derivative Works).
+  4. If a NOTICE text file is included, readable copies of its attribution notices must be included.
+- Disclaimer & Limitation of Liability: Distributed on an "AS IS" BASIS without warranties or conditions of any kind; contributors are not liable for damages unless required by applicable law or agreed in writing.
+- Trademarks: Does not grant permission to use trade names, trademarks, service marks, or product names of the Licensor.
+
+--------------------------------------------------------------------------------
+7.2 MIT License (SPDX: MIT)
+--------------------------------------------------------------------------------
+Applies to: Microsoft ONNX Runtime 1.20.0, Checker Framework checker-qual 3.43.0.
+Canonical Official Text: https://opensource.org/license/mit
+Key Terms Summary:
+- Grant of Rights: Grants permission, free of charge, to any person obtaining a copy of the software and associated documentation files to deal in the Software without restriction, including the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software.
+- Conditions: The copyright notice and the MIT permission notice must be included in all copies or substantial portions of the Software.
+- Disclaimer: Provided "AS IS", without warranty of any kind, express or implied, including merchantability, fitness for a particular purpose, and non-infringement; authors or copyright holders are not liable for any claim, damages, or other liability.
+
+--------------------------------------------------------------------------------
+7.3 BSD 3-Clause License (New / Revised BSD) (SPDX: BSD-3-Clause)
+--------------------------------------------------------------------------------
+Applies to: Real-ESRGAN (realesr_general_x4v3.onnx, Copyright (c) 2021, Xintao Wang); historical dual-notice components where noted.
+Canonical Official Text: https://opensource.org/license/bsd-3-clause
+Key Terms Summary:
+- Grant of Rights: Redistribution and use in source and binary forms, with or without modification, are permitted provided three conditions are met:
+  1. Source redistributions must retain the copyright notice, list of conditions, and disclaimer.
+  2. Binary redistributions must reproduce the copyright notice, list of conditions, and disclaimer in documentation and/or other materials provided with the distribution.
+  3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+- Disclaimer: Provided "AS IS" without express or implied warranties or liability for direct or consequential damages.
+
+--------------------------------------------------------------------------------
+7.4 SIL Open Font License, Version 1.1 (SPDX: OFL-1.1)
+--------------------------------------------------------------------------------
+Applies to: Inter (Rasmus Andersson), JetBrains Mono (JetBrains s.r.o.), Space Grotesk (Florian Karsten).
+Canonical Official Text: https://openfontlicense.org/open-font-license-official-text/
+Key Terms Summary:
+- Preamble & Scope: Allows bundled fonts to be used, studied, modified, and redistributed freely as long as they are not sold by themselves. Fonts may be bundled, redistributed, and sold with any software provided each copy contains the copyright notice and OFL-1.1 license.
+- Conditions:
+  1. Neither the Font Software nor any individual component may be sold by itself.
+  2. Any Original or Modified Version distributed must remain entirely under OFL-1.1 and carry the original copyright notice and license.
+  3. Modified Versions must not use any Reserved Font Name unless explicit written permission is granted by the copyright holder.
+  4. Names of Copyright Holder(s) or Author(s) may not be used to promote, endorse, or advertise Modified Versions without written permission.
+  5. Fonts may not be modified to become derivative software outside OFL-1.1.
+- Disclaimer: Provided "AS IS", without warranty of any kind.
+
+================================================================================
+8. NOTICES, REQUESTS, AND CONTACT INFORMATION
+================================================================================
+
+If you are a rights holder, contributor, or user with questions regarding copyright attribution, open-source notices, or AI model licensing in ClearKit, please contact the Developer at:
+
+ClearKit Developer & Licensing Contact
+Email: ashfaquehusainsayyed1@gmail.com
+
+================================================================================
+END OF OPEN SOURCE AND THIRD-PARTY LICENSES NOTICE
+================================================================================

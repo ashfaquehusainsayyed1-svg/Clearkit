@@ -1,0 +1,191 @@
+TERMS AND CONDITIONS FOR CLEARKIT
+
+Effective Date: 04 October 2026
+Last Updated Date: 04 October 2026
+Application Name: ClearKit (Android Package ID: com.aistudio.luminasr.k7m4x)
+Developer Contact Email: ashfaquehusainsayyed1@gmail.com
+
+================================================================================
+1. ACCEPTANCE OF TERMS
+================================================================================
+
+These Terms and Conditions ("Terms") govern your download, installation, access to, and use of the ClearKit Android application ("ClearKit" or "the App"), a commercial, proprietary, closed-source software application distributed by its Developer ("we", "us", or "our").
+
+By downloading, installing, opening, or using ClearKit, you agree to be legally bound by these Terms and our Privacy Policy. If you do not agree to these Terms, do not use ClearKit and uninstall it from your device.
+
+================================================================================
+2. ELIGIBILITY AND MINIMUM AGE REQUIREMENT (13+)
+================================================================================
+
+ClearKit is intended exclusively for users aged 13 years and older. By using ClearKit, you represent and warrant that:
+
+a) You are at least 13 years of age (or the minimum age of legal digital consent in your country or territory, if higher than 13); or
+b) If you are between 13 years of age and the age of legal majority in your jurisdiction, your parent or legal guardian has reviewed and agreed to these Terms on your behalf and supervises your use of the App; and
+c) You are legally permitted to use Android applications and view advertisements under applicable laws in your region.
+
+ClearKit is not directed to children under 13, and individuals under 13 may not use the App.
+
+================================================================================
+3. DESCRIPTION OF APPLICATION FUNCTIONALITY
+================================================================================
+
+ClearKit is an on-device Android video enhancement studio that improves clarity, sharpness, noise reduction, compression-artifact cleanup, tonal balance, and natural colors in user-selected videos across four quality presets: HD, HD+, FHD, and 2K.
+
+Scope of Current Features:
+- Video Enhancement: ClearKit decodes user-selected videos via the Android system Photo Picker, processes individual video frames locally using hardware-accelerated rendering, computer vision filters, and bundled on-device artificial intelligence models, displays a synchronized Before & After comparison player, preserves original audio tracks where supported, and exports enhanced MP4 files locally to your device ("Movies/ClearKit" or a user-chosen folder).
+- No Standalone Photo Editor or Cloud Storage: While ClearKit enhances decoded video frames, the current release (version 1.0) processes video files only and does not provide a standalone still-photo editor, user accounts, or Developer-hosted cloud backup/storage.
+
+================================================================================
+4. PROPRIETARY OWNERSHIP AND CLOSED-SOURCE RIGHTS
+================================================================================
+
+ClearKit is a commercial, proprietary, closed-source application. Except for third-party open-source libraries, third-party fonts, third-party AI model weights, and third-party SDKs expressly governed by their respective third-party licenses (documented separately in ClearKit's Open Source & Third-Party Licenses notice), all right, title, and interest in and to ClearKit—including its proprietary Kotlin/Android source code, software architecture, enhancement pipeline orchestration, UI/UX layouts, branding, trademarks, "ClearKit" name, logos, custom icons, visual graphics, and documentation—belong exclusively to the Developer and are protected by copyright, trademark, and other intellectual property laws.
+
+No ownership rights in ClearKit or any proprietary components are transferred to you under these Terms.
+
+================================================================================
+5. LICENSE GRANT AND RESTRICTIONS
+================================================================================
+
+5.1 Limited License Grant
+Subject to your compliance with these Terms, we grant you a limited, non-exclusive, non-transferable, non-sublicensable, revocable license to download, install, and use ClearKit on compatible Android devices that you own or control for lawful personal or internal creative workflows.
+
+5.2 Prohibited Conduct and Restrictions
+You agree NOT to:
+a) Copy, modify, adapt, translate, distribute, sell, rent, lease, sublicense, or commercially redistribute the ClearKit APK, proprietary source code, UI designs, or proprietary visual assets;
+b) Reverse engineer, decompile, disassemble, or attempt to extract proprietary source code, algorithms, or bundled assets from ClearKit, except strictly to the extent such restriction is prohibited by mandatory applicable law or expressly permitted by an applicable third-party open-source license;
+c) Tamper with, bypass, spoof, or interfere with Google AdMob advertisements, Google UMP consent dialogs, Rewarded Ad completion callbacks, or frequency-capping mechanisms;
+d) Generate invalid ad impressions, automated ad clicks, bot traffic, or fraudulent reward triggers;
+e) Remove, obscure, or alter proprietary copyright notices, attribution notices, or third-party license notices; or
+f) Use ClearKit in any manner that violates applicable local, national, or international laws or Google Play policies.
+
+================================================================================
+6. USER CONTENT, OWNERSHIP, AND RESPONSIBILITIES
+================================================================================
+
+6.1 You Retain Full Ownership
+You retain 100% of all ownership rights, copyrights, and intellectual property rights in both the original videos you select ("Source Content") and the enhanced videos exported by ClearKit ("Enhanced Output"). The Developer claims zero ownership, royalty, or distribution license over your Source Content or Enhanced Output.
+
+6.2 User Representations and Acceptable Content
+You are solely responsible for all videos you process and export with ClearKit. You represent and warrant that you own or hold all necessary permissions, licenses, and consents to process and modify any video you import into ClearKit, and you agree not to use ClearKit to process, store, or distribute illegal material, copyright-infringing material, non-consensual intimate imagery, CSAM/CSAE content, hate speech, harassment, or malware.
+
+6.3 Backups Remain Your Responsibility
+Before enhancing or deleting original videos, always retain safe backups of your Source Content. ClearKit is not a backup service.
+
+================================================================================
+7. ENHANCEMENT QUALITY, FPS PRESERVATION, AND HARDWARE LIMITATIONS
+================================================================================
+
+7.1 Enhancement Quality Variations
+ClearKit uses adaptive on-device processing and neural models tailored to your device's RAM, processor, graphics/NPU capabilities, thermal state, and selected preset (HD, HD+, FHD, or 2K). Because video enhancement relies heavily on source video resolution, bitrate, lighting, motion blur, compression damage, and Android hardware encoder capabilities, we do not guarantee specific visual outcomes or uniform processing speeds across all devices or source clips.
+
+7.2 Frame Rate (FPS) and Audio-Video Synchronization
+ClearKit is engineered to preserve your source video's original frame rate (FPS) without artificial frame interpolation or intentional frame dropping, and to remux compatible original audio streams alongside the enhanced video. However, due to differences in third-party Android hardware codecs (MediaCodec), corrupted containers, variable frame rate (VFR) recordings, unsupported audio encodings, or OS memory/thermal constraints, exact frame-for-frame timing or audio compatibility cannot be guaranteed for every third-party file. Please inspect the Before & After preview and exported file before deleting your original source video.
+
+7.3 Device Resources, Storage, and Background Execution
+Video enhancement is computationally intensive and consumes battery power, CPU/GPU/NPU resources, and temporary device storage. If your device experiences extreme heat, low memory, insufficient storage, or operating system background timeouts, ClearKit may throttle, step down acceleration backends, or cancel/fail processing to protect device stability.
+
+================================================================================
+8. ADVERTISING, REWARDED UNLOCKS, AND FREE OFFLINE MODE
+================================================================================
+
+8.1 Free Offline Standard HD Mode
+Standard HD video enhancement is available completely free of charge and functions completely offline without requiring internet connectivity or viewing advertisements.
+
+8.2 Optional Rewarded Ads for HD+, FHD, and 2K Modes
+Higher quality modes (HD+, FHD, and 2K) may be unlocked for the active video session by choosing to watch an optional Rewarded Ad via Google AdMob:
+- Explicit Choice: When you tap to start HD+, FHD, or 2K without an active unlock, ClearKit displays a clear confirmation dialog allowing you to choose "Watch Ad & Enhance", "Use HD (Free)", or "Cancel".
+- Completion Requirement: Access to the selected premium preset for that video is granted solely after Google AdMob's reward verification callback confirms the ad was watched to completion and closed normally.
+- Early Closure, Offline Status, or Ad Unavailability: If you close a Rewarded Ad before completion, no reward is granted. If you are offline or no ad is currently loaded/available, you may connect to the internet and retry, wait briefly for loading, or switch to Standard HD for free immediately.
+- No Monetary Value: Rewarded unlocks are temporary digital feature unlocks within the App for the active session, carry zero monetary value, are non-transferable, and cannot be redeemed for cash or external credit.
+
+8.3 Optional Export Interstitial Ads
+When saving or exporting an enhanced video, ClearKit never blocks saving if you are offline, if regional consent disallows ads, or if an interstitial ad is not loaded. When online and permitted by consent, a frequency-capped Interstitial Ad (limited to at least a 3-minute / 180-second interval between full-screen ads) may appear before completing the save/export action.
+
+8.4 Privacy Consent (UMP)
+Where required by law (such as in the EEA, UK, or Switzerland), Google User Messaging Platform (UMP) presents consent choices before initializing Google Mobile Ads. Advertising behavior respects your regional consent configuration and device ad settings.
+
+================================================================================
+9. THIRD-PARTY SERVICES, SDKs, AND EXTERNAL LINKS
+================================================================================
+
+ClearKit relies on Android system frameworks, third-party open-source software, bundled AI models, and Google Mobile Ads / Google Play Services SDKs. Third-party advertisements may display links to external apps, websites, or services operated by independent third parties. We do not endorse, control, verify, or assume responsibility for third-party advertisements, advertiser claims, external websites, or third-party terms and privacy practices. Any interactions with advertisers are strictly between you and the advertiser.
+
+================================================================================
+10. UPDATES, CHANGES, AND DISCONTINUATION
+================================================================================
+
+We reserve the right to update, modify, improve, restrict, or discontinue ClearKit or any feature, quality preset, enhancement model, or monetization workflow at any time, with or without prior notice. These Terms apply to all updates, patches, and new releases unless accompanied by separate terms.
+
+We may update these Terms periodically. When we do, we will update the "Effective Date" and "Last Updated Date" at the top of this page. Your continued use of ClearKit after updated Terms become effective constitutes your acceptance of the revised Terms.
+
+================================================================================
+11. TERMINATION AND SUSPENSION
+================================================================================
+
+Your license under these Terms remains effective until terminated by you or us. You may terminate these Terms at any time by ceasing all use of ClearKit and uninstalling the App from your devices.
+
+We may suspend or terminate your right to use ClearKit immediately if you violate these Terms (including engaging in ad fraud, reverse engineering, or unlawful media activity). Upon termination, you must cease using ClearKit and delete all copies of the App under your control. Sections governing proprietary ownership, user responsibilities, disclaimers, limitations of liability, indemnification, and governing law survive termination.
+
+================================================================================
+12. DISCLAIMER OF WARRANTIES
+================================================================================
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, CLEARKIT AND ALL BUNDLED AI MODELS, FEATURES, OUTPUTS, AND SERVICES ARE PROVIDED ON AN "AS IS" AND "AS AVAILABLE" BASIS, WITH ALL FAULTS AND WITHOUT WARRANTIES OF ANY KIND, WHETHER EXPRESS, IMPLIED, STATUTORY, OR OTHERWISE.
+
+TO THE FULLEST EXTENT PERMITTED BY LAW, THE DEVELOPER EXPRESSLY DISCLAIMS ALL IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, UNINTERRUPTED OPERATION, ERROR-FREE PERFORMANCE, COMPATIBILITY WITH EVERY VIDEO CODEC OR ANDROID DEVICE, AND ACCURACY OR COMMERCIAL SUITABILITY OF ENHANCED OUTPUTS.
+
+Some jurisdictions do not allow the exclusion of certain statutory warranties or consumer rights; in such jurisdictions, only exclusions permitted by local mandatory law apply.
+
+================================================================================
+13. LIMITATION OF LIABILITY
+================================================================================
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE DEVELOPER BE LIABLE FOR ANY INDIRECT, INCIDENTAL, CONSEQUENTIAL, SPECIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, CORRUPTION OR LOSS OF SOURCE VIDEOS, LOSS OF PROFITS, LOSS OF REVENUE, LOSS OF GOODWILL, DEVICE OVERHEATING, BATTERY DEGRADATION, OR HARDWARE DAMAGE ARISING OUT OF OR IN CONNECTION WITH YOUR USE OF OR INABILITY TO USE CLEARKIT, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+TO THE FULLEST EXTENT PERMITTED BY APPLICABLE LAW, THE DEVELOPER'S TOTAL AGGREGATE LIABILITY FOR ALL CLAIMS ARISING OUT OF OR RELATING TO CLEARKIT OR THESE TERMS SHALL NOT EXCEED THE GREATER OF (A) THE TOTAL AMOUNT ACTUALLY PAID BY YOU DIRECTLY TO THE DEVELOPER FOR USE OF CLEARKIT IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM (WHICH FOR AD-SUPPORTED FREE DOWNLOADS IS ZERO), OR (B) ONE HUNDRED U.S. DOLLARS (USD $100.00) OR EQUIVALENT MINIMUM STATUTORY CAP IF REQUIRED BY LAW.
+
+NOTHING IN THESE TERMS EXCLUDES OR LIMITS LIABILITY THAT CANNOT LAWFULLY BE EXCLUDED OR LIMITED UNDER APPLICABLE MANDATORY LAW (SUCH AS LIABILITY FOR DEATH OR PERSONAL INJURY CAUSED BY NEGLIGENCE WHERE PROHIBITED BY LAW, FRAUD, OR MANDATORY CONSUMER RIGHTS).
+
+================================================================================
+14. INDEMNIFICATION
+================================================================================
+
+To the extent permitted by applicable law, you agree to defend, indemnify, and hold harmless the Developer from and against any third-party claims, damages, liabilities, losses, costs, and reasonable legal expenses arising directly out of: (a) your Source Content or Enhanced Output (including any claim that a video you processed infringes third-party copyright, privacy, or publicity rights); (b) your breach of these Terms; or (c) your violation of applicable laws or third-party rights.
+
+================================================================================
+15. EXPORT CONTROLS AND LEGAL COMPLIANCE
+================================================================================
+
+You may not download, use, export, or re-export ClearKit in violation of applicable export control laws, economic sanctions, or Google Play geographic restrictions.
+
+================================================================================
+16. GENERAL LEGAL PROVISIONS
+================================================================================
+
+- Force Majeure: The Developer is not liable for failure or delay caused by events beyond reasonable control, including network outages, Google Play or AdMob service disruptions, OS changes, natural disasters, or governmental actions.
+- Severability: If any provision of these Terms is held invalid or unenforceable by a court of competent jurisdiction, the remaining provisions continue in full force and effect.
+- Waiver: Any failure by the Developer to enforce any right or provision under these Terms does not constitute a waiver of that right or provision.
+- Assignment: You may not assign or transfer these Terms without prior written consent. We may assign our rights and obligations in connection with a transfer or update of the App.
+- Entire Agreement: These Terms, together with our Privacy Policy and Open Source & Third-Party Licenses notice, constitute the entire agreement between you and the Developer regarding ClearKit.
+
+================================================================================
+17. GOVERNING LAW AND DISPUTE RESOLUTION
+================================================================================
+
+Before initiating any formal claim or proceeding, please contact us at ashfaquehusainsayyed1@gmail.com with a brief description of your concern so we can attempt to resolve the issue informally and promptly.
+
+Subject to any mandatory, non-waivable consumer protection laws and statutory forum rights applicable in your country or state of residence, these Terms and any dispute arising out of or relating to ClearKit are governed by the applicable laws of the Developer's principal jurisdiction of residence, without regard to conflict-of-law principles.
+
+================================================================================
+18. CONTACT INFORMATION
+================================================================================
+
+For questions, feedback, copyright notices, or support regarding these Terms and Conditions, please contact:
+
+ClearKit Developer Support & Legal Contact
+Email: ashfaquehusainsayyed1@gmail.com
+
+================================================================================
+END OF TERMS AND CONDITIONS
+================================================================================
