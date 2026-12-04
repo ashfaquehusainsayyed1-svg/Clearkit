@@ -34,13 +34,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,9 +75,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.example.R
-import com.example.model.EngineHealthStatus
 import com.example.model.EnhancementMode
 import com.example.model.EnhancementResult
 import com.example.model.MainUiState
@@ -113,8 +106,6 @@ import com.example.ui.theme.SubtleSteel
 @Composable
 fun VideoEnhancerScreen(
     uiState: MainUiState,
-    navigation: AppNavigationController = rememberAppNavigation(),
-    isPrivacyOptionsRequired: Boolean = false,
     onRequestExit: () -> Unit = {},
     onVideoSelected: (Uri) -> Unit,
     onSelectMode: (EnhancementMode) -> Unit,
@@ -122,9 +113,7 @@ fun VideoEnhancerScreen(
     onSaveToGallery: () -> Unit,
     onExportAs: () -> Unit,
     onCancelEnhancement: () -> Unit,
-    onDismissError: () -> Unit,
-    onRebenchmarkHardware: () -> Unit = {},
-    onOpenPrivacyPreferences: () -> Unit = {}
+    onDismissError: () -> Unit
 ) {
     // Zero-permission Photo Picker for video selection (Google Play compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -133,22 +122,7 @@ fun VideoEnhancerScreen(
         uri?.let(onVideoSelected)
     }
 
-    val currentRoute = navigation.currentRoute
-
-    if (currentRoute is AppRoute.Licenses) {
-        LicensesAndAboutScreen(
-            onBack = { navigation.popBack() }
-        )
-        return
-    }
-
-    BackHandler(enabled = currentRoute is AppRoute.Home) {
-        onRequestExit()
-    }
-
-    BackHandler(enabled = currentRoute is AppRoute.HardwareSettings) {
-        navigation.popBack()
-    }
+    BackHandler(onBack = onRequestExit)
 
     Scaffold(
         containerColor = StudioObsidian
@@ -172,10 +146,7 @@ fun VideoEnhancerScreen(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                StudioHeader(
-                    onAboutClick = { navigation.navigateTo(AppRoute.Licenses) },
-                    onSettingsClick = { navigation.navigateTo(AppRoute.HardwareSettings) }
-                )
+                StudioHeader()
 
                 // Error Banner
                 AnimatedVisibility(visible = uiState.errorMessage != null) {
@@ -247,30 +218,13 @@ fun VideoEnhancerScreen(
             }
         }
     }
-
-    if (currentRoute is AppRoute.HardwareSettings) {
-        PerformanceSettingsDialog(
-            health = uiState.engineHealth,
-            isProcessing = uiState.isProcessing,
-            isOptimizing = uiState.isBenchmarkingHardware,
-            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
-            onOptimize = onRebenchmarkHardware,
-            onOpenPrivacyPreferences = onOpenPrivacyPreferences,
-            onOpenAbout = { navigation.navigateTo(AppRoute.Licenses) },
-            onDismiss = { navigation.popBack() }
-        )
-    }
 }
 
 @Composable
-private fun StudioHeader(
-    onAboutClick: () -> Unit,
-    onSettingsClick: () -> Unit
-) {
+private fun StudioHeader() {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -301,51 +255,6 @@ private fun StudioHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = StudioSurfaceElevated,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, StudioBorder),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onAboutClick)
-                    .testTag("about_licenses_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = stringResource(id = R.string.action_about_licenses),
-                        tint = CyanMaster,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Surface(
-                color = StudioSurfaceElevated,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, StudioBorder),
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onSettingsClick)
-                    .testTag("settings_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = stringResource(id = R.string.action_settings),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
             }
         }
     }
@@ -998,247 +907,5 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
                 Text("Dismiss", color = StatusError)
             }
         }
-    }
-}
-
-@Composable
-private fun PerformanceSettingsDialog(
-    health: EngineHealthStatus?,
-    isProcessing: Boolean,
-    isOptimizing: Boolean,
-    isPrivacyOptionsRequired: Boolean,
-    onOptimize: () -> Unit,
-    onOpenPrivacyPreferences: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = StudioSlate),
-            border = BorderStroke(1.dp, CyanMaster.copy(alpha = 0.45f)),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("hardware_diagnostics_dialog")
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = stringResource(R.string.hardware_diagnostics_title),
-                        tint = CyanMaster,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.hardware_diagnostics_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Surface(
-                    color = StudioSurfaceElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, StudioBorder)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SettingsStatusRow(
-                            label = "Enhancement Engine",
-                            value = when {
-                                isOptimizing -> "Optimizing..."
-                                health != null -> "Ready"
-                                else -> "Ready"
-                            },
-                            highlight = true
-                        )
-                        SettingsStatusRow(
-                            label = "Quality Presets",
-                            value = "HD, HD+, FHD & 2K"
-                        )
-                        SettingsStatusRow(
-                            label = "Playback Motion",
-                            value = "Original Smoothness Preserved"
-                        )
-                    }
-                }
-
-                Surface(
-                    color = StudioSurfaceElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, StudioBorder)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = CyanMaster,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "All video processing happens privately on your device.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MutedSteel
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onOpenPrivacyPreferences,
-                    border = BorderStroke(1.dp, StudioBorder),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("privacy_preferences_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = if (isPrivacyOptionsRequired) CyanMaster else MutedSteel,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.action_privacy_preferences),
-                        color = if (isPrivacyOptionsRequired) CyanMaster else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onOpenAbout,
-                    border = BorderStroke(1.dp, StudioBorder),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("dialog_about_licenses_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = CyanMaster,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.action_about_licenses),
-                        color = CyanMaster,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = onOptimize,
-                        enabled = !isProcessing && !isOptimizing,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyanMaster,
-                            contentColor = StudioObsidian
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("rebenchmark_hardware_button")
-                    ) {
-                        if (isOptimizing) {
-                            CircularProgressIndicator(
-                                color = StudioObsidian,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isOptimizing) {
-                                stringResource(R.string.benchmarking_hardware_status)
-                            } else {
-                                stringResource(R.string.action_rebenchmark_hardware)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        border = BorderStroke(1.dp, StudioBorder),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("close_hardware_dialog_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_close),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsStatusRow(
-    label: String,
-    value: String,
-    highlight: Boolean = false
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MutedSteel,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (highlight) StatusSuccess else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

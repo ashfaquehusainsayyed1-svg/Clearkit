@@ -54,7 +54,6 @@ import com.example.model.EnhancementMode
 import com.example.service.EnhancementSessionCoordinator
 import com.example.ui.VideoEnhancerScreen
 import com.example.ui.components.ClearKitSplashScreen
-import com.example.ui.rememberAppNavigation
 import com.example.ui.theme.CyanMaster
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.StatusWarning
@@ -111,8 +110,6 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val isRewardedAdReady by AdManager.isRewardedAdReadyFlow.collectAsStateWithLifecycle()
             val isRewardedAdLoading by AdManager.isRewardedAdLoadingFlow.collectAsStateWithLifecycle()
-            val isPrivacyOptionsRequired by AdManager.isPrivacyOptionsRequiredFlow.collectAsStateWithLifecycle()
-            val navigation = rememberAppNavigation()
             var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
             LaunchedEffect(showSplashScreen) {
@@ -124,8 +121,6 @@ class MainActivity : ComponentActivity() {
 
             VideoEnhancerScreen(
                 uiState = uiState,
-                navigation = navigation,
-                isPrivacyOptionsRequired = isPrivacyOptionsRequired,
                 onRequestExit = { showExitConfirmDialog = true },
                 onVideoSelected = viewModel::onVideoSelected,
                 onSelectMode = viewModel::onSelectMode,
@@ -133,9 +128,7 @@ class MainActivity : ComponentActivity() {
                 onSaveToGallery = { onSaveVideoRequested(isExportAs = false) },
                 onExportAs = { onSaveVideoRequested(isExportAs = true) },
                 onCancelEnhancement = viewModel::onCancelEnhancement,
-                onDismissError = viewModel::clearError,
-                onRebenchmarkHardware = viewModel::onRebenchmarkHardware,
-                onOpenPrivacyPreferences = ::onPrivacyPreferencesRequested
+                onDismissError = viewModel::clearError
             )
 
             ClearKitSplashScreen(visible = showSplashScreen)
@@ -350,18 +343,6 @@ class MainActivity : ComponentActivity() {
         } else {
             val suggested = "ClearKit_${modeLabel}_${System.currentTimeMillis()}.mp4"
             createDocumentLauncher.launch(suggested)
-        }
-    }
-
-    private fun onPrivacyPreferencesRequested() {
-        if (AdManager.isPrivacyOptionsRequired()) {
-            AdManager.showPrivacyOptionsForm(this) { _ -> }
-        } else {
-            Toast.makeText(
-                this,
-                getString(R.string.privacy_preferences_not_required),
-                Toast.LENGTH_SHORT
-            ).show()
         }
     }
 

@@ -39,9 +39,10 @@ class AppStartupStabilityTest {
     fun `mainActivity launches Compose root and splash and survives full lifecycle`() {
         composeRule.waitForIdle()
 
-        // Main UI interactive controls and splash compose cleanly on cold start
+        // Main UI interactive controls and splash compose cleanly on cold start (About/Settings removed)
         composeRule.onNodeWithTag("select_video_button").assertExists()
-        composeRule.onNodeWithTag("settings_button").assertExists()
+        composeRule.onNodeWithTag("about_licenses_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_button").assertDoesNotExist()
         composeRule.onNodeWithTag("hardware_diagnostics_button").assertDoesNotExist()
         composeRule.onNodeWithTag("mode_button_hd").assertExists()
         composeRule.onNodeWithTag("mode_button_hd_plus").assertExists()
@@ -52,8 +53,9 @@ class AppStartupStabilityTest {
         // Advance main looper past splash auto-dismiss (1000ms) and verify home studio controls are visible
         composeRule.mainClock.advanceTimeBy(1500L)
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_button").assertIsDisplayed()
         composeRule.onNodeWithTag("select_video_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_licenses_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_button").assertDoesNotExist()
 
         // Verify 4 equal quality buttons sit in a single horizontal row (HD -> HD+ -> FHD -> 2K) with single labels
         val hdBounds = composeRule.onNodeWithTag("mode_button_hd").performScrollTo().getUnclippedBoundsInRoot()

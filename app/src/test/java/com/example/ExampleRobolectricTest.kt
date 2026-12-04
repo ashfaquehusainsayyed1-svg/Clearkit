@@ -144,10 +144,10 @@ class ExampleRobolectricTest {
             appInfo.metaData?.getString("com.google.android.gms.ads.APPLICATION_ID")
         )
 
-        // Verify transparent user-facing Rewarded opt-in, offline HD fallback & privacy strings
+        // Verify transparent user-facing Rewarded opt-in & offline HD fallback strings
         assertEquals("Watch Ad & Enhance", context.getString(R.string.action_watch_ad_unlock))
         assertEquals("Use HD (Free)", context.getString(R.string.action_use_free_hd))
-        assertEquals("Privacy & Ad Preferences", context.getString(R.string.action_privacy_preferences))
+        assertTrue(context.assets.list("licenses").isNullOrEmpty())
 
         // HD is free and offline-capable; HD+, FHD, 2K require explicit rewarded opt-in
         assertFalse(EnhancementMode.HD.requiresRewardedUnlock)
