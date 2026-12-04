@@ -89,7 +89,7 @@ class VideoEnhancementForegroundService : Service() {
         val initialProgress = ProcessingProgress(
             stage = ProcessingStage.IMPORTING,
             overallProgress = 0.02f,
-            statusDetail = "Preparing ${mode.label} offline processing..."
+            statusDetail = "Preparing ${mode.label} enhancement..."
         )
         promoteToForeground(buildProgressNotification(initialProgress, mode))
         acquirePartialWakeLock()
@@ -102,16 +102,19 @@ class VideoEnhancementForegroundService : Service() {
                 result.fold(
                     onSuccess = { res ->
                         postCompletionNotification(
-                            title = "ClearKit • Enhancement Complete",
-                            body = "${res.mode.label} (${res.outputDimensions.label}) ready in ${res.processingDurationMs / 1000}s • Tap to preview & save"
+                            title = "ClearKit • Enhancement Completed",
+                            body = "${res.mode.label} video ready in ${res.processingDurationMs / 1000}s • Tap to preview & save"
                         )
                     },
                     onFailure = { err ->
                         val isCancelled = err is CancellationException || err is InterruptedException
                         if (!isCancelled) {
                             postCompletionNotification(
-                                title = "ClearKit • Processing Failed",
-                                body = err.message ?: "Video enhancement encountered an error."
+                                title = "ClearKit • Enhancement Failed",
+                                body = EnhancementSessionCoordinator.sanitizeUserError(
+                                    err,
+                                    "Unable to enhance this video. Please try again."
+                                )
                             )
                         }
                     }
@@ -230,12 +233,7 @@ class VideoEnhancementForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stageLine = buildString {
-            append("${mode.label} • ${progress.stage.title} • $pct%")
-            if (progress.processingSpeedLabel.isNotBlank()) {
-                append(" (${progress.processingSpeedLabel})")
-            }
-        }
+        val stageLine = "${mode.label} • ${progress.stage.title} • $pct%"
         val subLine = progress.statusDetail.ifBlank { "${progress.stage.title}..." }
 
         return NotificationCompat.Builder(this, CHANNEL_ID_PROGRESS)
@@ -293,7 +291,7 @@ class VideoEnhancementForegroundService : Service() {
                 getString(R.string.notification_channel_processing),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Displays ongoing offline AI video enhancement progress"
+                description = "Displays ongoing video enhancement progress"
                 setShowBadge(false)
             }
             val completeChannel = NotificationChannel(

@@ -92,6 +92,9 @@ class BackNavigationTest {
         composeRule.onNodeWithTag("settings_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("hardware_diagnostics_dialog").assertIsDisplayed()
+        listOf("Real-ESRGAN", "DnCNN", "ONNX", "OpenCV", "Vulkan", "OpenCL", "NNAPI", "GLES", "CPU", "GPU", "NPU").forEach { term ->
+            composeRule.onNodeWithText(term, substring = true, ignoreCase = true).assertDoesNotExist()
+        }
 
         composeRule.onNodeWithTag("dialog_about_licenses_button").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -123,35 +126,40 @@ class BackNavigationTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("licenses_screen").assertIsDisplayed()
 
-        // Drill from About tab (0) into Full Notices viewer (3)
+        // Ensure no internal model, library, or hardware names appear anywhere on About screen
+        listOf("Real-ESRGAN", "DnCNN", "ONNX", "OpenCV", "MediaCodec", "TensorFlow", "Vulkan", "NNAPI").forEach { term ->
+            composeRule.onNodeWithText(term, substring = true, ignoreCase = true).assertDoesNotExist()
+        }
+
+        // Drill from Overview tab (0) into Legal viewer (3)
         composeRule.onNodeWithTag("view_full_licenses_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("full_notice_viewer").assertIsDisplayed()
 
-        // Back returns to About tab (0), keeping Licenses screen open
+        // Back returns to Overview tab (0), keeping About screen open
         pressSystemBack()
         composeRule.onNodeWithTag("licenses_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("full_notice_viewer").assertDoesNotExist()
         composeRule.onNodeWithTag("view_full_licenses_button").performScrollTo().assertIsDisplayed()
 
-        // Switch to AI Models tab (1) and open DnCNN model license detail
+        // Switch to Features tab (1) and open Usage Guidelines detail
         composeRule.onNodeWithTag("license_tab_1").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ai_models_list")
-            .performScrollToNode(hasTestTag("model_license_button_dncnn"))
-        composeRule.onNodeWithTag("model_license_button_dncnn").performClick()
+        composeRule.onNodeWithTag("features_list")
+            .performScrollToNode(hasTestTag("feature_guidelines_button"))
+        composeRule.onNodeWithTag("feature_guidelines_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("full_notice_viewer").assertIsDisplayed()
 
-        // Back returns to AI Models tab (1)
+        // Back returns to Features tab (1)
         pressSystemBack()
         composeRule.onNodeWithTag("licenses_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("full_notice_viewer").assertDoesNotExist()
-        composeRule.onNodeWithTag("ai_models_list")
-            .performScrollToNode(hasTestTag("model_license_button_dncnn"))
-        composeRule.onNodeWithTag("model_license_button_dncnn").assertIsDisplayed()
+        composeRule.onNodeWithTag("features_list")
+            .performScrollToNode(hasTestTag("feature_guidelines_button"))
+        composeRule.onNodeWithTag("feature_guidelines_button").assertIsDisplayed()
 
-        // Back from AI Models tab returns to Home
+        // Back from Features tab returns to Home
         pressSystemBack()
         assertFalse(composeRule.activity.isFinishing)
         composeRule.onNodeWithTag("licenses_screen").assertDoesNotExist()

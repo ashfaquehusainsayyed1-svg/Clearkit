@@ -35,7 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
@@ -58,10 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,17 +82,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.R
-import com.example.model.AcceleratorKind
-import com.example.model.DeviceCapabilities
 import com.example.model.EngineHealthStatus
 import com.example.model.EnhancementMode
 import com.example.model.EnhancementResult
 import com.example.model.MainUiState
-import com.example.model.ModelKind
 import com.example.model.OutputDimensions
 import com.example.model.ProcessingProgress
 import com.example.model.ProcessingStage
-import com.example.model.ThermalState
 import com.example.model.VideoMetadata
 import com.example.ui.components.OriginalVideoPreviewPlayer
 import com.example.ui.components.SynchronizedVideoComparison
@@ -111,7 +104,6 @@ import com.example.ui.theme.QualityGlowMid
 import com.example.ui.theme.QualityGlowPurple
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
-import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioObsidian
 import com.example.ui.theme.StudioSlate
@@ -162,7 +154,7 @@ fun VideoEnhancerScreen(
                 .padding(innerPadding)
                 .background(
                     Brush.verticalGradient(
-                        listOf(StudioObsidian, StudioSlate.copy(alpha = 0.7f), StudioObsidian)
+                        listOf(StudioObsidian, StudioSlate.copy(alpha = 0.72f), StudioObsidian)
                     )
                 ),
             contentAlignment = Alignment.TopCenter
@@ -198,13 +190,13 @@ fun VideoEnhancerScreen(
                     }
                 )
 
-                // 2. Original Video Preview OR 6. Synchronized Before/After Comparison
+                // 2. Original Video Preview OR Synchronized Before/After Comparison
                 ViewportSection(
                     selectedVideo = uiState.selectedVideo,
                     enhancementResult = uiState.enhancementResult
                 )
 
-                // 3. Four Enhancement Buttons: HD, HD+, FHD, 2K (all wired to startWithAd)
+                // 3. Four Enhancement Quality Buttons: HD, HD+, FHD, 2K (all wired to startWithAd)
                 EnhancementModesSection(
                     selectedMode = uiState.selectedMode,
                     isProcessing = uiState.isProcessing,
@@ -229,13 +221,12 @@ fun VideoEnhancerScreen(
                     ProcessingProgressSection(progress = uiState.progress)
                 }
 
-                // Quality Analysis Summary & 7. Save Enhanced Video (wired to startWithAd)
+                // 6. Clean Summary & Save Enhanced Video (wired to startWithAd)
                 AnimatedVisibility(visible = uiState.enhancementResult != null) {
                     uiState.enhancementResult?.let { result ->
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             EnhancementReportCard(result = result)
                             SaveEnhancedVideoSection(
-                                result = result,
                                 isSaving = uiState.isSavingToGallery,
                                 saveMessage = uiState.saveSuccessMessage,
                                 onSaveToGallery = { onStartWithAd("DOWNLOAD") },
@@ -251,13 +242,12 @@ fun VideoEnhancerScreen(
     }
 
     if (currentRoute is AppRoute.HardwareSettings) {
-        AdaptiveHardwareDiagnosticsDialog(
+        PerformanceSettingsDialog(
             health = uiState.engineHealth,
-            capabilities = uiState.deviceCapabilities,
             isProcessing = uiState.isProcessing,
-            isBenchmarking = uiState.isBenchmarkingHardware,
-            onRebenchmark = onRebenchmarkHardware,
-            onOpenLicenses = { navigation.navigateTo(AppRoute.Licenses) },
+            isOptimizing = uiState.isBenchmarkingHardware,
+            onOptimize = onRebenchmarkHardware,
+            onOpenAbout = { navigation.navigateTo(AppRoute.Licenses) },
             onDismiss = { navigation.popBack() }
         )
     }
@@ -275,28 +265,32 @@ private fun StudioHeader(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.video_enhancer_logo),
-                contentDescription = "Video Enhancer logo",
+                contentDescription = "ClearKit logo",
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, StudioBorder, RoundedCornerShape(10.dp)),
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .border(1.dp, StudioBorder, RoundedCornerShape(11.dp)),
                 contentScale = ContentScale.Fit
             )
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = stringResource(id = R.string.app_name),
                     style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = stringResource(id = R.string.studio_subtitle),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedSteel
+                    color = MutedSteel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -379,12 +373,12 @@ private fun SelectVideoSection(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.VideoLibrary,
-                            contentDescription = "Video file",
+                            contentDescription = "Selected video",
                             tint = CyanMaster
                         )
                     }
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = selectedVideo?.displayName ?: "No Video Selected",
                         style = MaterialTheme.typography.titleMedium,
@@ -393,10 +387,9 @@ private fun SelectVideoSection(
                     )
                     Text(
                         text = if (selectedVideo != null) {
-                            "${selectedVideo.resolutionLabel} • ${String.format(java.util.Locale.US, "%.1f", selectedVideo.fps)} fps • " +
-                                "${selectedVideo.durationMs / 1000}s • ${if (selectedVideo.hasAudio) "Audio" else "Muted"}"
+                            "${selectedVideo.resolutionLabel} • ${selectedVideo.durationMs / 1000}s • ${if (selectedVideo.hasAudio) "With Audio" else "Muted"}"
                         } else {
-                            "MP4, MOV, MKV, WebM • Zero cloud upload"
+                            "Private on-device video studio"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedSteel,
@@ -415,7 +408,8 @@ private fun SelectVideoSection(
                     containerColor = if (selectedVideo == null) CyanMaster else StudioSurfaceElevated,
                     contentColor = if (selectedVideo == null) StudioObsidian else CyanMaster
                 ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("select_video_button")
@@ -432,7 +426,9 @@ private fun SelectVideoSection(
                     } else {
                         stringResource(R.string.action_change_video)
                     },
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -461,14 +457,26 @@ private fun ViewportSection(
                     } else {
                         stringResource(R.string.label_original_preview)
                     },
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 if (enhancementResult != null) {
-                    Text(
-                        text = "${enhancementResult.originalMetadata.resolutionLabel} → ${enhancementResult.outputDimensions.label}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CyanMaster
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        color = CyanMasterContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, CyanMaster.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "${enhancementResult.originalMetadata.resolutionLabel} → ${enhancementResult.outputDimensions.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyanMaster,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -498,7 +506,7 @@ private fun ViewportSection(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_video_comparison),
-                            contentDescription = "144p to HD video enhancement comparison preview",
+                            contentDescription = "Video clarity enhancement comparison preview",
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.Center,
                             modifier = Modifier.fillMaxSize()
@@ -658,11 +666,9 @@ private fun StartEnhancementSection(
         ) {
             Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            val targetInfo = outputDims?.let {
-                " (${it.aiTileSize}px × ${it.tilesPerFrame} • ${it.label})"
-            } ?: ""
+            val resolutionLabel = outputDims?.let { " • ${it.label}" } ?: ""
             Text(
-                text = "${stringResource(R.string.action_start_enhancement)} • ${selectedMode.title}$targetInfo",
+                text = "${stringResource(R.string.action_start_enhancement)} • ${selectedMode.title}$resolutionLabel",
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -680,8 +686,8 @@ private fun ProcessingProgressSection(progress: ProcessingProgress) {
         modifier = Modifier.testTag("processing_progress_card")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -691,23 +697,22 @@ private fun ProcessingProgressSection(progress: ProcessingProgress) {
                 Text(
                     text = progress.stage.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = CyanMaster
+                    color = CyanMaster,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    color = CyanMasterContainer,
+                    shape = RoundedCornerShape(8.dp)
                 ) {
-                    if (progress.processingSpeedLabel.isNotBlank()) {
-                        Text(
-                            text = progress.processingSpeedLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AmberFourK
-                        )
-                    }
                     Text(
                         text = "${(progress.overallProgress * 100).toInt()}%",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontWeight = FontWeight.Bold,
+                        color = CyanMaster,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -727,157 +732,118 @@ private fun ProcessingProgressSection(progress: ProcessingProgress) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val detailText = buildString {
-                    append(progress.statusDetail.ifBlank { "Working offline..." })
-                    if (progress.tileProgressLabel.isNotBlank()) {
-                        append(" • ${progress.tileProgressLabel}")
-                    }
-                }
                 Text(
-                    text = detailText,
+                    text = progress.statusDetail.ifBlank { "Enhancing video quality..." },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MutedSteel,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
-                    maxLines = 2
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 progress.etaSeconds?.let { eta ->
                     if (eta > 0) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "ETA ${eta}s",
+                            text = "~${eta}s left",
                             style = MaterialTheme.typography.labelSmall,
-                            color = AmberFourK
+                            color = AmberFourK,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            if (progress.activeAcceleration.isNotBlank() || progress.memoryUsageMb > 0L) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Memory,
-                        contentDescription = null,
-                        tint = SubtleSteel,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    val thermalColor = when (progress.thermalState) {
-                        ThermalState.NORMAL -> SubtleSteel
-                        ThermalState.WARM -> StatusWarning
-                        ThermalState.THROTTLING, ThermalState.CRITICAL -> StatusError
-                    }
-                    val telemetryLine = buildString {
-                        if (progress.activeAcceleration.isNotBlank()) {
-                            append(progress.activeAcceleration)
-                            append(" • ")
-                        }
-                        if (progress.memoryUsageMb > 0L) {
-                            append("${progress.memoryUsageMb}MB RAM • ")
-                        }
-                        append("Background Service Active")
-                        if (progress.speedFallbackActive) {
-                            append(" • Fast Mode")
-                        }
-                        append(" • ${progress.thermalState.label}")
-                    }
-                    Text(
-                        text = telemetryLine,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = thermalColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            Text(
+                text = "You can switch apps while your video finishes enhancing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = SubtleSteel,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
 private fun EnhancementReportCard(result: EnhancementResult) {
+    val durationSec = (result.processingDurationMs / 1000L).coerceAtLeast(1L)
+    val highlights = listOf(
+        "Video quality optimized",
+        "Clarity improved",
+        "Colors enhanced",
+        "Enhancement completed",
+        "Video ready to save"
+    )
+
     Card(
         colors = CardDefaults.cardColors(containerColor = StudioSlate),
-        border = BorderStroke(1.dp, StudioBorder),
-        shape = RoundedCornerShape(16.dp)
+        border = BorderStroke(1.dp, StatusSuccess.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.testTag("enhancement_summary_card")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Smart Auto Mastering Report",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = CyanMaster
-                )
-                Text(
-                    text = "${result.codecUsed} • ${result.processingDurationMs / 1000}s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MutedSteel
-                )
-            }
-            Text(
-                text = "Detected: ${result.qualityAnalysis.conditionTags.joinToString(", ")}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            val appliedLine = buildString {
-                append("AI Models: Real-ESRGAN ${if (result.usedAiSuperResolution) "Active" else "Fallback"}")
-                append(" • DnCNN ${if (result.usedAiDenoise) "Active" else "Off"}")
-                append(" • ${result.originalMetadata.resolutionLabel} → ${result.outputDimensions.label}")
-            }
-            Text(
-                text = appliedLine,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Applied: ${result.appliedParams.adjustmentSummary} • ${result.mode.title} (${result.outputDimensions.aiTileSize}px × ${result.outputDimensions.tilesPerFrame} tiles)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MutedSteel
-            )
-            result.diagnostics?.let { diag ->
-                val tileLabel = when {
-                    diag.speedFallbackEngaged -> "GPU/SIMD Speed Fallback"
-                    diag.finalTileSize > 0 -> "${diag.finalTileSize}px × ${result.outputDimensions.tilesPerFrame} (${diag.upscaleScaleLabel})"
-                    else -> "No AI tiles"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = StatusSuccess,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Enhancement Completed",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                val perModelText = diag.perModelAccelerationSummary.ifBlank { diag.executionProvider }
-                Text(
-                    text = "Engine: $perModelText • $tileLabel • " +
-                        "SR ${diag.aiInferenceMs / 1000}s • DnCNN ${diag.dncnnInferenceMs / 1000}s • " +
-                        "Encode ${diag.encodingMs / 1000}s • Peak ${diag.peakMemoryMb}MB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SubtleSteel
-                )
-                if (diag.staticTilesReused > 0 || diag.framesReusedDuplicate > 0 || diag.runtimeFallbacksCount > 0) {
-                    val speedStats = buildString {
-                        append("Speed Opts: ${diag.staticTilesReused} static tiles reused")
-                        if (diag.framesReusedDuplicate > 0) {
-                            append(" • ${diag.framesReusedDuplicate} duplicate frames reused")
-                        }
-                        if (diag.runtimeFallbacksCount > 0) {
-                            append(" • ${diag.runtimeFallbacksCount} runtime fallback(s)")
-                        }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    color = CyanMasterContainer,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "${result.mode.label} • ${durationSec}s",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanMaster,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = StudioBorder)
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                highlights.forEach { line ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = StatusSuccess,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                    Text(
-                        text = speedStats,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CyanMaster
-                    )
-                }
-                if (diag.warnings.isNotEmpty()) {
-                    Text(
-                        text = "Notices: ${diag.warnings.joinToString(" | ")}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = StatusWarning
-                    )
                 }
             }
         }
@@ -886,7 +852,6 @@ private fun EnhancementReportCard(result: EnhancementResult) {
 
 @Composable
 private fun SaveEnhancedVideoSection(
-    result: EnhancementResult,
     isSaving: Boolean,
     saveMessage: String?,
     onSaveToGallery: () -> Unit,
@@ -949,7 +914,9 @@ private fun SaveEnhancedVideoSection(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.action_save_video),
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -961,6 +928,7 @@ private fun SaveEnhancedVideoSection(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .height(52.dp)
+                    .minimumInteractiveComponentSize()
                     .testTag("export_as_button")
             ) {
                 Icon(
@@ -1010,13 +978,12 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun AdaptiveHardwareDiagnosticsDialog(
+private fun PerformanceSettingsDialog(
     health: EngineHealthStatus?,
-    capabilities: DeviceCapabilities?,
     isProcessing: Boolean,
-    isBenchmarking: Boolean,
-    onRebenchmark: () -> Unit,
-    onOpenLicenses: () -> Unit,
+    isOptimizing: Boolean,
+    onOptimize: () -> Unit,
+    onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -1032,162 +999,89 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Speed,
+                        contentDescription = stringResource(R.string.hardware_diagnostics_title),
+                        tint = CyanMaster,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.hardware_diagnostics_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    color = StudioSurfaceElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StudioBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SettingsStatusRow(
+                            label = "Enhancement Engine",
+                            value = when {
+                                isOptimizing -> "Optimizing..."
+                                health != null -> "Ready"
+                                else -> "Ready"
+                            },
+                            highlight = true
+                        )
+                        SettingsStatusRow(
+                            label = "Quality Presets",
+                            value = "HD, HD+, FHD & 2K"
+                        )
+                        SettingsStatusRow(
+                            label = "Playback Motion",
+                            value = "Original Smoothness Preserved"
+                        )
+                    }
+                }
+
+                Surface(
+                    color = StudioSurfaceElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StudioBorder)
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Speed,
-                            contentDescription = "Adaptive Hardware Acceleration",
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
                             tint = CyanMaster,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = stringResource(R.string.hardware_diagnostics_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "All video processing happens privately on your device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedSteel
                         )
-                    }
-                }
-
-                val profile = health?.hardwareProfile
-                val probe = profile?.probeSnapshot ?: capabilities?.hardwareProbeSnapshot
-
-                if (probe != null) {
-                    Surface(
-                        color = StudioSurfaceElevated,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, StudioBorder)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Hardware Capabilities & Drivers",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CyanMaster
-                            )
-                            Text(
-                                text = "Vulkan: ${if (probe.vulkanSupported) "Yes (${probe.vulkanVersionLabel}, compute=${probe.vulkanComputeSupported})" else "Unavailable"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "OpenCL: ${probe.openClSourceLabel} • GLES ${probe.openGlEsMajor}.x",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "NNAPI: ${probe.nnapiDriversSummary}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "CPU Topology: ${probe.cpuTopology.clusterSummary}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedSteel
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = StudioBorder)
-
-                Text(
-                    text = "Per-Model Benchmark Selection (GPU → NPU → CPU)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AmberFourK
-                )
-
-                if (profile == null) {
-                    Text(
-                        text = if (isBenchmarking) {
-                            stringResource(R.string.benchmarking_hardware_status)
-                        } else {
-                            "Benchmark profile not yet populated. Tap Re-Run Benchmark below."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MutedSteel
-                    )
-                } else {
-                    listOf(
-                        ModelKind.REAL_ESRGAN,
-                        ModelKind.DNCNN
-                    ).forEach { modelKind ->
-                        val plan = profile.plans[modelKind]
-                        Surface(
-                            color = StudioSurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, StudioBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = modelKind.displayName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    val badgeColor = when (plan?.selectedKind) {
-                                        AcceleratorKind.GPU -> CyanMaster
-                                        AcceleratorKind.NPU -> AmberFourK
-                                        else -> MutedSteel
-                                    }
-                                    Text(
-                                        text = plan?.let { "${it.selectedKind.label} • ${it.measuredLatencyMs}ms" } ?: "CPU",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = badgeColor
-                                    )
-                                }
-                                if (plan != null) {
-                                    Text(
-                                        text = "Active: ${plan.selectedLabel}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CyanMaster
-                                    )
-                                    val evalSummary = plan.evaluatedBackends.joinToString(" | ") { b ->
-                                        if (b.medianLatencyMs != null && b.verifiedFullOffload && b.numericalParityOk) {
-                                            "${b.kind.label}:${b.medianLatencyMs}ms"
-                                        } else {
-                                            "${b.displayLabel}:${b.rejectedReason ?: "skip"}"
-                                        }
-                                    }
-                                    Text(
-                                        text = evalSummary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = SubtleSteel,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
                 OutlinedButton(
-                    onClick = onOpenLicenses,
+                    onClick = onOpenAbout,
                     border = BorderStroke(1.dp, StudioBorder),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
@@ -1202,7 +1096,9 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.action_about_licenses),
-                        color = CyanMaster
+                        color = CyanMaster,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1212,18 +1108,19 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
-                        onClick = onRebenchmark,
-                        enabled = !isProcessing && !isBenchmarking,
+                        onClick = onOptimize,
+                        enabled = !isProcessing && !isOptimizing,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyanMaster,
                             contentColor = StudioObsidian
                         ),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("rebenchmark_hardware_button")
                     ) {
-                        if (isBenchmarking) {
+                        if (isOptimizing) {
                             CircularProgressIndicator(
                                 color = StudioObsidian,
                                 strokeWidth = 2.dp,
@@ -1238,7 +1135,7 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isBenchmarking) {
+                            text = if (isOptimizing) {
                                 stringResource(R.string.benchmarking_hardware_status)
                             } else {
                                 stringResource(R.string.action_rebenchmark_hardware)
@@ -1250,6 +1147,7 @@ private fun AdaptiveHardwareDiagnosticsDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         border = BorderStroke(1.dp, StudioBorder),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("close_hardware_dialog_button")
@@ -1265,3 +1163,32 @@ private fun AdaptiveHardwareDiagnosticsDialog(
     }
 }
 
+@Composable
+private fun SettingsStatusRow(
+    label: String,
+    value: String,
+    highlight: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedSteel,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (highlight) StatusSuccess else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

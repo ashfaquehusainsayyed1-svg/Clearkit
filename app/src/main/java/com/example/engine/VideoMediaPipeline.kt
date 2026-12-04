@@ -147,10 +147,8 @@ class VideoMediaPipeline(
                     ProcessingProgress(
                         stage = ProcessingStage.IMPORTING,
                         overallProgress = 0.03f,
-                        statusDetail = "Staging source video (${metadata.resolutionLabel})...",
-                        thermalState = capabilities.thermalState,
-                        activeAcceleration = onnxEngine.providerLabel,
-                        memoryUsageMb = logger.sampleHeapUsedMb()
+                        statusDetail = "Preparing your video...",
+                        thermalState = capabilities.thermalState
                     )
                 )
                 copyUriToFile(metadata.uri, inputCopy)
@@ -165,10 +163,8 @@ class VideoMediaPipeline(
                         stage = ProcessingStage.ANALYZING,
                         totalFrames = metadata.estimatedFrameCount,
                         overallProgress = 0.07f,
-                        statusDetail = "Sampling representative frames...",
-                        thermalState = capabilities.thermalState,
-                        activeAcceleration = onnxEngine.providerLabel,
-                        memoryUsageMb = logger.sampleHeapUsedMb()
+                        statusDetail = "Analyzing video clarity and color...",
+                        thermalState = capabilities.thermalState
                     )
                 )
                 val analysisOutcome = smartAdjuster.analyzeVideoRepresentativeFrames(
@@ -192,14 +188,8 @@ class VideoMediaPipeline(
                             stage = ProcessingStage.LOADING_MODEL,
                             totalFrames = metadata.estimatedFrameCount,
                             overallProgress = 0.12f,
-                            statusDetail = if (outDims.needsAiSuperResolution) {
-                                "Optimizing GPU / NPU / CPU per model (${outDims.aiTileSize}px × ${outDims.tilesPerFrame} tiles)..."
-                            } else {
-                                "Initializing adaptive GPU / NPU / OpenCV acceleration..."
-                            },
-                            thermalState = capabilities.thermalState,
-                            activeAcceleration = onnxEngine.providerLabel,
-                            memoryUsageMb = logger.sampleHeapUsedMb()
+                            statusDetail = "Preparing ${mode.title} enhancement...",
+                            thermalState = capabilities.thermalState
                         )
                     )
                     onnxEngine.initialize(capabilities, logger)
@@ -270,10 +260,8 @@ class VideoMediaPipeline(
                         stage = ProcessingStage.EXTRACTING,
                         totalFrames = metadata.estimatedFrameCount,
                         overallProgress = 0.16f,
-                        statusDetail = "Decoding video stream via zero-copy NV12/I420 MediaCodec...",
-                        thermalState = capabilities.thermalState,
-                        activeAcceleration = onnxEngine.providerLabel,
-                        memoryUsageMb = logger.sampleHeapUsedMb()
+                        statusDetail = "Loading video frames...",
+                        thermalState = capabilities.thermalState
                     )
                 )
 
@@ -477,12 +465,8 @@ class VideoMediaPipeline(
                                                     processedFrames = frameIndex,
                                                     totalFrames = dynamicTotal,
                                                     overallProgress = tileOverall.coerceIn(0.20f, 0.90f),
-                                                    statusDetail = "${mode.label} • Frame ${frameIndex + 1}/$dynamicTotal (${outDims.label})",
-                                                    thermalState = currentThermalState,
-                                                    activeAcceleration = activeAccelLabel,
-                                                    memoryUsageMb = logger.sampleHeapUsedMb(),
-                                                    tileProgressLabel = "Tile $tileDone/$totalTiles (${usedTile}px)",
-                                                    speedFallbackActive = lightweightFallbackActive
+                                                    statusDetail = "Enhancing video quality (${mode.label})...",
+                                                    thermalState = currentThermalState
                                                 )
                                             )
                                         }
@@ -605,21 +589,8 @@ class VideoMediaPipeline(
                                         totalFrames = dynamicTotal,
                                         overallProgress = doneProgress.coerceIn(0.20f, 0.90f),
                                         etaSeconds = remainingSec,
-                                        statusDetail = buildString {
-                                            append("Frame $processedCount / $dynamicTotal • ${outDims.label} • ${budgetGovernor.activeTier.label}")
-                                            if (recoveredFrames > 0) {
-                                                append(" • $recoveredFrames recovered")
-                                            }
-                                        },
-                                        thermalState = currentThermalState,
-                                        activeAcceleration = activeAccelLabel,
-                                        processingSpeedLabel = if (fpsSpeed >= 1.0) {
-                                            String.format(Locale.US, "%.1f fps", fpsSpeed)
-                                        } else {
-                                            "${msPerFrame.roundToInt()} ms/f"
-                                        },
-                                        memoryUsageMb = logger.sampleHeapUsedMb(),
-                                        speedFallbackActive = lightweightFallbackActive || budgetGovernor.activeTier == SpeedExecutionTier.GPU_SHADER_FAST_PASS
+                                        statusDetail = "Optimizing clarity and color (${mode.label})...",
+                                        thermalState = currentThermalState
                                     )
                                 )
                             }
@@ -666,11 +637,8 @@ class VideoMediaPipeline(
                         processedFrames = processedCount,
                         totalFrames = processedCount,
                         overallProgress = 0.92f,
-                        statusDetail = "Finalizing ${activeEncoder.activeCodecLabel} stream...",
-                        thermalState = capabilities.thermalState,
-                        activeAcceleration = activeAccelLabel,
-                        memoryUsageMb = logger.sampleHeapUsedMb(),
-                        speedFallbackActive = lightweightFallbackActive
+                        statusDetail = "Saving enhanced video...",
+                        thermalState = capabilities.thermalState
                     )
                 )
                 activeEncoder.finish()
@@ -685,11 +653,8 @@ class VideoMediaPipeline(
                         processedFrames = processedCount,
                         totalFrames = processedCount,
                         overallProgress = 0.96f,
-                        statusDetail = if (metadata.hasAudio) "Preserving original audio track..." else "Finalizing MP4 output...",
-                        thermalState = capabilities.thermalState,
-                        activeAcceleration = activeAccelLabel,
-                        memoryUsageMb = logger.sampleHeapUsedMb(),
-                        speedFallbackActive = lightweightFallbackActive
+                        statusDetail = if (metadata.hasAudio) "Syncing original audio..." else "Finalizing enhanced video...",
+                        thermalState = capabilities.thermalState
                     )
                 )
 
@@ -742,11 +707,8 @@ class VideoMediaPipeline(
                         totalFrames = processedCount,
                         overallProgress = 1f,
                         etaSeconds = 0L,
-                        statusDetail = "Completed in ${formatElapsed(totalElapsed)} (${outDims.label})",
-                        thermalState = capabilities.thermalState,
-                        activeAcceleration = activeAccelLabel,
-                        memoryUsageMb = diagnostics.peakMemoryMb,
-                        speedFallbackActive = lightweightFallbackActive
+                        statusDetail = "Enhancement completed.",
+                        thermalState = capabilities.thermalState
                     )
                 )
 

@@ -157,14 +157,15 @@ fun OriginalVideoPreviewPlayer(
                 modifier = Modifier.fillMaxSize()
             )
             Surface(
-                color = StudioObsidian.copy(alpha = 0.78f),
+                color = StudioObsidian.copy(alpha = 0.82f),
                 shape = RoundedCornerShape(8.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp)
             ) {
                 Text(
-                    text = "ORIGINAL SOURCE",
+                    text = androidx.compose.ui.res.stringResource(com.example.R.string.label_before),
                     style = MaterialTheme.typography.labelSmall,
                     color = MutedSteel,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -314,14 +315,15 @@ fun SynchronizedVideoComparison(
 
             // Before / After Pill Badges
             Surface(
-                color = StudioObsidian.copy(alpha = 0.80f),
+                color = StudioObsidian.copy(alpha = 0.84f),
                 shape = RoundedCornerShape(8.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp)
             ) {
                 Text(
-                    text = "BEFORE",
+                    text = androidx.compose.ui.res.stringResource(com.example.R.string.label_before),
                     style = MaterialTheme.typography.labelSmall,
                     color = MutedSteel,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -329,14 +331,15 @@ fun SynchronizedVideoComparison(
             }
 
             Surface(
-                color = StudioObsidian.copy(alpha = 0.82f),
+                color = StudioObsidian.copy(alpha = 0.86f),
                 shape = RoundedCornerShape(8.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CyanMaster.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(10.dp)
             ) {
                 Text(
-                    text = "AFTER • AI",
+                    text = androidx.compose.ui.res.stringResource(com.example.R.string.label_after),
                     style = MaterialTheme.typography.labelSmall,
                     color = CyanMaster,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

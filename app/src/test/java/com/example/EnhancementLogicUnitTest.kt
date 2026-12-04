@@ -294,7 +294,7 @@ class EnhancementLogicUnitTest {
         assertEquals("4.0x", report.upscaleScaleLabel)
         assertEquals(384, report.finalTileSize)
         assertTrue(report.analysisReusedFromCache)
-        assertEquals("AI Enhancement", ProcessingStage.ENHANCING.title)
+        assertEquals("Enhancing Video", ProcessingStage.ENHANCING.title)
     }
 
     @Test

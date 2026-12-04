@@ -200,8 +200,9 @@ class ForegroundServiceAndSpeedTest {
         val extras = notification.extras
         assertEquals("ClearKit Video Processing", extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString())
         val text = extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString().orEmpty()
-        assertTrue("Expected stage title in notification text: $text", text.contains("AI Enhancement"))
+        assertTrue("Expected stage title in notification text: $text", text.contains("Enhancing Video"))
         assertTrue("Expected percentage in notification text: $text", text.contains("62%"))
+        assertFalse("Notification must not leak internal fps speed telemetry: $text", text.contains("8.4 fps"))
         assertNotNull("Expected Cancel action button on notification", notification.actions?.firstOrNull {
             it.title.toString().contains("Cancel", ignoreCase = true)
         })
@@ -245,5 +246,26 @@ class ForegroundServiceAndSpeedTest {
 
         assertEquals(EnhancementMode.HD_PLUS, EnhancementSessionCoordinator.resolveMigratedMode(null))
         assertEquals(EnhancementMode.HD_PLUS, EnhancementSessionCoordinator.resolveMigratedMode("UNKNOWN_ID"))
+    }
+
+    @Test
+    fun `sanitizeUserError strips internal technical errors while preserving plain user messages`() {
+        val leakedCodec = IllegalStateException("MediaCodec encoder failed for H.264 NV12 surface")
+        assertEquals(
+            "Unable to enhance this video. Please try again.",
+            EnhancementSessionCoordinator.sanitizeUserError(leakedCodec, "Unable to enhance this video. Please try again.")
+        )
+
+        val leakedModel = IllegalStateException("ONNX Real-ESRGAN tile inference failed on Vulkan GPU")
+        assertEquals(
+            "Unable to enhance this video. Please try again.",
+            EnhancementSessionCoordinator.sanitizeUserError(leakedModel, "Unable to enhance this video. Please try again.")
+        )
+
+        val plainUserMessage = IllegalStateException("Not enough free storage space on device.")
+        assertEquals(
+            "Not enough free storage space on device.",
+            EnhancementSessionCoordinator.sanitizeUserError(plainUserMessage, "Unable to enhance this video. Please try again.")
+        )
     }
 }

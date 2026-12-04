@@ -91,7 +91,7 @@ fun ClearKitSplashScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.video_enhancer_logo),
-                    contentDescription = "Video Enhancer splash logo",
+                    contentDescription = "ClearKit logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(logoSize)

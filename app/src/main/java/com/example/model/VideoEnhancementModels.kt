@@ -343,17 +343,17 @@ data class AdaptiveAdjustmentParams(
 
 enum class ProcessingStage(val title: String) {
     IDLE("Ready"),
-    IMPORTING("Reading Video Metadata"),
-    ANALYZING("Analyzing Video"),
-    LOADING_MODEL("Loading AI Model"),
-    EXTRACTING("Extracting Frames"),
-    ENHANCING("AI Enhancement"),
-    UPSCALING("Upscaling"),
-    ENCODING("Video Encoding"),
-    FINALIZING("Finalizing"),
-    COMPLETED("Enhancement Complete"),
+    IMPORTING("Preparing Video"),
+    ANALYZING("Analyzing Quality"),
+    LOADING_MODEL("Preparing Enhancement"),
+    EXTRACTING("Loading Frames"),
+    ENHANCING("Enhancing Video"),
+    UPSCALING("Enhancing Resolution"),
+    ENCODING("Saving Output"),
+    FINALIZING("Finalizing Video"),
+    COMPLETED("Enhancement Completed"),
     CANCELLED("Cancelled"),
-    ERROR("Processing Failed")
+    ERROR("Enhancement Failed")
 }
 
 data class ProcessingProgress(

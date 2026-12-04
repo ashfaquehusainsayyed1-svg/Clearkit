@@ -172,7 +172,7 @@ class EnhancementSessionCoordinator private constructor(
                         errorMessage = null,
                         saveSuccessMessage = null,
                         enhancementResult = null,
-                        progress = ProcessingProgress(stage = ProcessingStage.IMPORTING, statusDetail = "Reading video metadata...")
+                        progress = ProcessingProgress(stage = ProcessingStage.IMPORTING, statusDetail = "Preparing selected video...")
                     )
                 }
                 clearInterruptedNotice()
@@ -197,10 +197,11 @@ class EnhancementSessionCoordinator private constructor(
                         }
                     },
                     onFailure = { err ->
+                        Log.w(TAG, "selectVideo failure", err)
                         _uiState.update {
                             it.copy(
                                 progress = ProcessingProgress(stage = ProcessingStage.ERROR),
-                                errorMessage = err.message ?: "Unable to open selected video."
+                                errorMessage = sanitizeUserError(err, "Unable to open selected video.")
                             )
                         }
                     }
@@ -212,7 +213,7 @@ class EnhancementSessionCoordinator private constructor(
                 _uiState.update {
                     it.copy(
                         progress = ProcessingProgress(stage = ProcessingStage.ERROR),
-                        errorMessage = t.message ?: "Unable to open selected video."
+                        errorMessage = sanitizeUserError(t, "Unable to open selected video.")
                     )
                 }
             }
@@ -290,9 +291,8 @@ class EnhancementSessionCoordinator private constructor(
         val initialProgress = ProcessingProgress(
             stage = ProcessingStage.IMPORTING,
             overallProgress = 0.02f,
-            statusDetail = "Initializing ${mode.title} background pipeline...",
-            thermalState = caps.thermalState,
-            activeAcceleration = onnxEngine.providerLabel
+            statusDetail = "Preparing ${mode.title} enhancement...",
+            thermalState = caps.thermalState
         )
         persistRunningSnapshot(mode, initialProgress)
 
@@ -336,7 +336,12 @@ class EnhancementSessionCoordinator private constructor(
                 onFailure = { err ->
                     clearRunningSnapshot()
                     val isCancelled = err is CancellationException || err is InterruptedException
-                    val msg = if (isCancelled) "Processing cancelled." else (err.message ?: "Video processing failed.")
+                    if (!isCancelled) Log.e(TAG, "Video enhancement failed", err)
+                    val msg = if (isCancelled) {
+                        "Enhancement cancelled."
+                    } else {
+                        sanitizeUserError(err, "Unable to enhance this video. Please try again.")
+                    }
                     val stage = if (isCancelled) ProcessingStage.CANCELLED else ProcessingStage.ERROR
                     _uiState.update {
                         it.copy(
@@ -353,17 +358,19 @@ class EnhancementSessionCoordinator private constructor(
             _uiState.update {
                 it.copy(
                     isProcessing = false,
-                    progress = ProcessingProgress(stage = ProcessingStage.CANCELLED, statusDetail = "Processing cancelled.")
+                    progress = ProcessingProgress(stage = ProcessingStage.CANCELLED, statusDetail = "Enhancement cancelled.")
                 )
             }
             Result.failure(cancelled)
         } catch (t: Throwable) {
             clearRunningSnapshot()
+            Log.e(TAG, "Unexpected video processing error", t)
+            val safeMsg = sanitizeUserError(t, "Unable to enhance this video. Please try again.")
             _uiState.update {
                 it.copy(
                     isProcessing = false,
-                    progress = ProcessingProgress(stage = ProcessingStage.ERROR, statusDetail = t.message ?: "Error"),
-                    errorMessage = t.message ?: "Unexpected processing error."
+                    progress = ProcessingProgress(stage = ProcessingStage.ERROR, statusDetail = safeMsg),
+                    errorMessage = safeMsg
                 )
             }
             Result.failure(t)
@@ -405,10 +412,11 @@ class EnhancementSessionCoordinator private constructor(
                         }
                     },
                     onFailure = { err ->
+                        Log.w(TAG, "saveToGallery failure", err)
                         _uiState.update {
                             it.copy(
                                 isSavingToGallery = false,
-                                errorMessage = err.message ?: "Failed to save video to gallery."
+                                errorMessage = sanitizeUserError(err, "Failed to save video to gallery.")
                             )
                         }
                     }
@@ -416,10 +424,11 @@ class EnhancementSessionCoordinator private constructor(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                Log.e(TAG, "saveToGallery error", t)
                 _uiState.update {
                     it.copy(
                         isSavingToGallery = false,
-                        errorMessage = t.message ?: "Failed to save video to gallery."
+                        errorMessage = sanitizeUserError(t, "Failed to save video to gallery.")
                     )
                 }
             }
@@ -443,10 +452,11 @@ class EnhancementSessionCoordinator private constructor(
                         }
                     },
                     onFailure = { err ->
+                        Log.w(TAG, "saveToDocumentUri failure", err)
                         _uiState.update {
                             it.copy(
                                 isSavingToGallery = false,
-                                errorMessage = err.message ?: "Failed to export video."
+                                errorMessage = sanitizeUserError(err, "Failed to export video.")
                             )
                         }
                     }
@@ -454,10 +464,11 @@ class EnhancementSessionCoordinator private constructor(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                Log.e(TAG, "saveToDocumentUri error", t)
                 _uiState.update {
                     it.copy(
                         isSavingToGallery = false,
-                        errorMessage = t.message ?: "Failed to export video."
+                        errorMessage = sanitizeUserError(t, "Failed to export video.")
                     )
                 }
             }
@@ -491,7 +502,7 @@ class EnhancementSessionCoordinator private constructor(
                 _uiState.update {
                     it.copy(
                         isBenchmarkingHardware = false,
-                        errorMessage = t.message ?: "Hardware benchmark failed."
+                        errorMessage = sanitizeUserError(t, "Performance optimization failed.")
                     )
                 }
             }
@@ -542,6 +553,19 @@ class EnhancementSessionCoordinator private constructor(
         private const val KEY_LAST_PROGRESS = "last_progress"
         private const val KEY_LAST_STAGE = "last_stage"
         private const val KEY_INTERRUPTED_NOTICE = "interrupted_notice"
+
+        private val TECHNICAL_TERMS_REGEX = Regex(
+            pattern = "real-esrgan|realesr|dncnn|kair|tensorflow|onnx|opencv|mediacodec|media3|exoplayer|xnnpack|gles|opengl|vulkan|opencl|nnapi|egl|simd|npu|cpu|gpu|tile|nv12|i420|h\\.264|hevc|codec|muxer|extractor|surface|bitmap|outofmemory",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        internal fun sanitizeUserError(error: Throwable?, fallback: String): String {
+            val raw = error?.message?.trim().orEmpty()
+            if (raw.isBlank() || TECHNICAL_TERMS_REGEX.containsMatchIn(raw)) {
+                return fallback
+            }
+            return raw
+        }
 
         internal fun resolveMigratedMode(savedModeId: String?): EnhancementMode {
             val migratedId = when (savedModeId) {

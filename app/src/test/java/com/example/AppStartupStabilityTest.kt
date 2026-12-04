@@ -76,6 +76,15 @@ class AppStartupStabilityTest {
         composeRule.onNodeWithTag("start_enhancement_button")
             .performScrollTo()
             .assertIsDisplayed()
+
+        listOf(
+            "Real-ESRGAN", "DnCNN", "TensorFlow", "ONNX", "OpenCV",
+            "MediaCodec", "XNNPACK", "GLES", "Vulkan", "OpenCL", "NNAPI", "tile"
+        ).forEach { forbidden ->
+            composeRule.onAllNodesWithText(forbidden, substring = true, ignoreCase = true)
+                .fetchSemanticsNodes()
+                .let { nodes -> assertEquals("Home UI must not expose '$forbidden'", 0, nodes.size) }
+        }
     }
 
     @Test
